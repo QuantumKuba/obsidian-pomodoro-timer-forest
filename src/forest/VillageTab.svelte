@@ -1,6 +1,6 @@
 <script lang="ts">
 import { afterUpdate, createEventDispatcher, onDestroy, onMount } from 'svelte'
-import { gamificationStore, pluginInstance, clockMinute, settings, charm, vitality, levelInfo, charter, viewedIsland } from '../stores'
+import { gamificationStore, pluginInstance, clockMinute, settings, charm, vitality, levelInfo, viewedIsland } from '../stores'
 import { renderVillage, homesteadItemSprite, sceneLayout, tileAtPoint } from '../render/VillageScene'
 import VillageLife from '../render/VillageLife'
 import { SPECIES_SVGS, BUILDING_SVGS, BIOME_CONFIGS, ICONS, cropSvg } from '../assets/floraAssets'
@@ -21,7 +21,7 @@ import type { BiomeType, PlacedHomesteadItem, RewardEvent } from '../types/fores
 
 export let full = false
 
-const dispatch = createEventDispatcher<{ market: void; journey: void; isles: void }>()
+const dispatch = createEventDispatcher<{ market: void; isles: void }>()
 const engine = pluginInstance?.forestEngine
 const sceneId = `pfv${Math.random().toString(36).slice(2, 7)}`
 
@@ -573,10 +573,6 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
             {#if ripeCount}
                 <button class="harvest-all" title="Pick every ripe crop" on:click={() => harvest()}>🧺 Harvest {ripeCount}</button>
             {/if}
-            <button
-                class="charter-chip"
-                title={$charter.chapter ? `Village Charter: ${$charter.done} of ${$charter.total} goals toward ${$charter.nextRankName}` : 'Village Charter: every chapter is signed'}
-                on:click={() => dispatch('journey')}>📜 {$charter.rankName}{#if $charter.chapter}<span class="chip-prog">{$charter.done}/{$charter.total}</span>{/if}</button>
             <span title="Charm grows with every tree, building and upgrade">💐 {$charm} charm</span>
             <span title={$vitality.blurb}>🌿 {$vitality.label}</span>
         </div>
@@ -847,7 +843,7 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
     box-shadow: 0 0 0 1px var(--interactive-accent);
 }
 .biome.locked { opacity: 0.55; }
-.lock { font-size: 0.6rem; }
+.lock { font-size: 0.625rem; }
 .swatch {
     width: 12px;
     height: 12px;
@@ -903,22 +899,6 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
     font-size: 0.72rem;
     color: var(--text-muted);
 }
-.charter-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    height: auto;
-    padding: 2px 8px;
-    font-size: 0.72rem;
-    font-weight: 600;
-    border-radius: 99px;
-    color: var(--text-normal);
-    background: var(--background-secondary);
-    border: 1px solid rgba(201, 162, 90, 0.55);
-    box-shadow: none;
-    cursor: pointer;
-}
-.charter-chip:hover { border-color: #c9a25a; }
 .chip-prog { color: var(--text-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 .layout {
     display: flex;

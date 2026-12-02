@@ -343,7 +343,7 @@ const sessionsLeft = (minutes: number) => Math.max(1, Math.ceil(minutes / Math.m
 .art { width: 46px; height: 46px; flex-shrink: 0; }
 .art :global(svg) { width: 100%; height: 100%; display: block; overflow: visible; }
 .title { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.eyebrow { font-size: 0.6rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #4f8ea8; }
+.eyebrow { font-size: 0.7rem; font-weight: 700; color: color-mix(in srgb, #4f8ea8 60%, var(--text-normal)); }
 h4 { margin: 0; font-size: 1.08rem; line-height: 1.2; display: flex; align-items: center; gap: 4px; }
 .body { margin: 0; font-size: 0.76rem; line-height: 1.4; color: var(--text-muted); }
 .hint { margin: 0; font-size: 0.72rem; line-height: 1.35; color: var(--text-muted); font-style: italic; }

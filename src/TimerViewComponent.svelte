@@ -43,6 +43,7 @@ const R = 88
 const C = 2 * Math.PI * R
 $: isBreak = $timer.mode === 'BREAK'
 $: isHyperfocus = $timer.hyperfocus
+$: resetLabel = $timer.inSession && isHyperfocus ? 'Land hyperfocus (harvest tree)' : $timer.inSession && !isBreak ? 'Give up (reset)' : 'Reset'
 $: progress = isHyperfocus ? (plant?.progressRatio ?? 0) : ($timer.count > 0 ? $timer.elapsed / $timer.count : 0)
 $: dashOffset = C * (1 - progress)
 
@@ -183,6 +184,10 @@ function onReset() {
     timer.reset()
 }
 
+function togglePicker() {
+    if (!$timer.inSession && !isBreak) showSpeciesPicker = !showSpeciesPicker
+}
+
 function pickSpecies(id: string) {
     engine?.selectSpecies(id)
     showSpeciesPicker = false
@@ -235,10 +240,15 @@ function onAmbient(e: Event) {
                     {isBreak ? 'Break' : isHyperfocus ? '🌊 Hyperfocus' : 'Focus'}
                 </button>
 
+                <!-- svelte-ignore a11y-no-noninteractive-tabindex -->
                 <div
                     class="plant-bed"
                     class:pickable={!$timer.inSession && !isBreak}
-                    on:click={() => { if (!$timer.inSession && !isBreak) showSpeciesPicker = !showSpeciesPicker }}
+                    role={!$timer.inSession && !isBreak ? 'button' : undefined}
+                    tabindex={!$timer.inSession && !isBreak ? 0 : undefined}
+                    aria-label={!$timer.inSession && !isBreak ? 'Choose what to grow' : undefined}
+                    on:click={togglePicker}
+                    on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), togglePicker())}
                     title={$timer.inSession ? stageLabel : 'Choose what to grow'}>
                     <div class="soil"></div>
                     {#key stage}
@@ -259,7 +269,7 @@ function onAmbient(e: Event) {
                 <div class="picker">
                     <div class="picker-head">
                         <span>What will you grow?</span>
-                        <button class="x" on:click={() => (showSpeciesPicker = false)}>✕</button>
+                        <button class="x" aria-label="Close" on:click={() => (showSpeciesPicker = false)}>✕</button>
                     </div>
                     <div class="picker-grid">
                         {#each FLORA_SPECIES.filter((s) => $gamificationStore.unlockedSpecies.includes(s.id)) as sp (sp.id)}
@@ -367,25 +377,25 @@ function onAmbient(e: Event) {
         {/if}
 
         <div class="btn-group">
-            <span on:click={() => toggleExtra('tasks')} class="control {extra === 'tasks' ? 'active-icon' : ''}" title="Tasks">
+            <button on:click={() => toggleExtra('tasks')} class="control {extra === 'tasks' ? 'active-icon' : ''}" title="Tasks" aria-label="Tasks" aria-pressed={extra === 'tasks'}>
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="6" height="6" rx="1" /><path d="m3 17 2 2 4-4" /><path d="M13 6h8" /><path d="M13 12h8" /><path d="M13 18h8" /></svg>
-            </span>
-            <span on:click={onReset} class="control" title={$timer.inSession && isHyperfocus ? 'Land hyperfocus (harvest tree)' : $timer.inSession && !isBreak ? 'Give up (reset)' : 'Reset'}>
+            </button>
+            <button on:click={onReset} class="control" title={resetLabel} aria-label={resetLabel}>
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg>
-            </span>
-            <span on:click={onMainButton} class="control main-action-btn" title={$timer.running ? 'Pause' : 'Start'}>
+            </button>
+            <button on:click={onMainButton} class="control main-action-btn" title={$timer.running ? 'Pause' : 'Start'} aria-label={$timer.running ? 'Pause' : 'Start'}>
                 {#if $timer.running}
                     <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect width="4" height="16" x="6" y="4" rx="1" /><rect width="4" height="16" x="14" y="4" rx="1" /></svg>
                 {:else}
                     <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z" /></svg>
                 {/if}
-            </span>
-            <span on:click={() => toggleExtra('forest')} class="control {extra === 'forest' ? 'active-icon' : ''}" title="Village & forest">
+            </button>
+            <button on:click={() => toggleExtra('forest')} class="control {extra === 'forest' ? 'active-icon' : ''}" title="Village & forest" aria-label="Village & forest" aria-pressed={extra === 'forest'}>
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 10v.2A3 3 0 0 1 8.9 16H5a3 3 0 0 1-1-5.8V10a3 3 0 0 1 6 0Z" /><path d="M7 16v6" /><path d="M13 19v3" /><path d="M12 19h8.3a1 1 0 0 0 .7-1.7L18 14h.3a1 1 0 0 0 .7-1.7L16 9h.2a1 1 0 0 0 .8-1.7L13 3l-1.4 1.5" /></svg>
-            </span>
-            <span on:click={() => toggleExtra('settings')} class="control {extra === 'settings' ? 'active-icon' : ''}" title="Timer settings">
+            </button>
+            <button on:click={() => toggleExtra('settings')} class="control {extra === 'settings' ? 'active-icon' : ''}" title="Timer settings" aria-label="Timer settings" aria-pressed={extra === 'settings'}>
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-9" /><path d="M14 17H5" /><circle cx="17" cy="17" r="3" /><circle cx="7" cy="7" r="3" /></svg>
-            </span>
+            </button>
         </div>
 
         <div class="today">
@@ -398,7 +408,7 @@ function onAmbient(e: Event) {
             <button class="quests-chip" on:click={() => openForest('journey')} title="Today's quests">
                 📯 {questsDone}/{$questBoard?.quests.length ?? 3}
             </button>
-            <select class="ambient" value={$gamificationStore.ambientSound || 'none'} on:change={onAmbient} title="Ambient sound while focusing">
+            <select class="ambient" value={$gamificationStore.ambientSound || 'none'} on:change={onAmbient} title="Ambient sound while focusing" aria-label="Ambient sound while focusing">
                 <option value="none">🔇</option>
                 <option value="rain">🌧️</option>
                 <option value="forest_stream">🏞️</option>
@@ -504,10 +514,9 @@ function onAmbient(e: Event) {
     gap: 5px;
     height: auto;
     padding: 2px 10px;
-    font-size: 0.66rem;
+    font-size: 0.72rem;
     font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    letter-spacing: 0.01em;
     border-radius: 99px;
     border: none;
     box-shadow: none;
@@ -583,7 +592,7 @@ function onAmbient(e: Event) {
     color: var(--text-muted);
 }
 .stage-hint {
-    font-size: 0.6rem;
+    font-size: 0.625rem;
     color: var(--text-faint);
 }
 
@@ -629,7 +638,7 @@ function onAmbient(e: Event) {
 .pick.active { border-color: var(--interactive-accent); box-shadow: 0 0 0 1px var(--interactive-accent); }
 .pick-art { width: 36px; height: 36px; }
 .pick-art :global(svg) { width: 100%; height: 100%; }
-.pick-name { font-size: 0.6rem; color: var(--text-muted); text-align: center; line-height: 1.1; }
+.pick-name { font-size: 0.625rem; color: var(--text-muted); text-align: center; line-height: 1.1; }
 .more { width: 100%; margin-top: 8px; font-size: 0.72rem; }
 
 .abandon {
@@ -758,6 +767,10 @@ function onAmbient(e: Event) {
 }
 .control {
     cursor: pointer;
+    padding: 0;
+    border: none;
+    background: none;
+    box-shadow: none;
     color: var(--text-muted);
     transition: color 0.15s, transform 0.15s;
     display: flex;
@@ -769,12 +782,21 @@ function onAmbient(e: Event) {
 }
 .control:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
 .control.active-icon { color: var(--interactive-accent); }
+.control:focus-visible,
+.plant-bed:focus-visible {
+    outline: 2px solid var(--interactive-accent);
+    outline-offset: 2px;
+}
+/* Touch screens: 44 pt targets */
+:global(body.is-mobile) .btn-group { width: 264px; }
+:global(body.is-mobile) .control { width: 44px; height: 44px; }
+:global(body.is-mobile) .main-action-btn { width: 52px; height: 52px; }
 .main-action-btn {
     width: 48px;
     height: 48px;
     color: #fff !important;
     background: var(--ring, var(--interactive-accent));
-    box-shadow: 0 4px 14px color-mix(in srgb, var(--ring, #4caf50) 45%, transparent);
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--ring, var(--interactive-accent)) 45%, transparent);
 }
 .main-action-btn:hover { transform: scale(1.07); background: var(--ring, var(--interactive-accent)); }
 

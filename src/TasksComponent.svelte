@@ -407,10 +407,8 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 0.64rem;
-    font-weight: 700;
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
+    font-size: 0.72rem;
+    font-weight: 600;
     color: var(--text-muted);
 }
 .focus-dot {
@@ -599,10 +597,8 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
 }
 .up-label {
     flex: none;
-    font-size: 0.62rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 0.72rem;
+    font-weight: 600;
     color: var(--text-muted);
 }
 .up-name {

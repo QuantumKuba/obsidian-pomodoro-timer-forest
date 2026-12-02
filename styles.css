@@ -457,3 +457,13 @@ If your plugin does not need CSS, delete this file.
     padding: 0;
     overflow: hidden;
 }
+
+/* Reduce Motion: looping animations in the plugin's views play once and stop. One-shot
+   animations keep running so their end state (a toast settling, a card landing) still applies. */
+@media (prefers-reduced-motion: reduce) {
+    .workspace-leaf-content[data-type='timer-view'] *,
+    .workspace-leaf-content[data-type='pomodoro-homestead-view'] *,
+    .workspace-leaf-content[data-type='pomodoro-forest-board'] * {
+        animation-iteration-count: 1 !important;
+    }
+}

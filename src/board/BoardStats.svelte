@@ -183,7 +183,7 @@ const long = (d: string) => parseDateKey(d).toLocaleDateString(undefined, { week
     background: var(--color-green);
 }
 .day {
-    font-size: 0.6rem;
+    font-size: 0.625rem;
     color: var(--text-faint);
 }
 .milestone {

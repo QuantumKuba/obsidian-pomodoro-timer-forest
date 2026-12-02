@@ -90,11 +90,9 @@ function rankTitle(i: number): string {
 .crest :global(svg) { width: 34px; height: 34px; display: block; }
 .title { display: flex; flex-direction: column; min-width: 0; }
 .eyebrow {
-    font-size: 0.6rem;
+    font-size: 0.7rem;
     font-weight: 700;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: #a8834a;
+    color: color-mix(in srgb, #a8834a 60%, var(--text-normal));
 }
 .name { font-size: 1.12rem; line-height: 1.15; letter-spacing: 0.01em; }
 .ladder {

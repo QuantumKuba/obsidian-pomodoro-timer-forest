@@ -188,11 +188,9 @@ const name = (i: PlacedHomesteadItem) => getSpecies(i.itemId)?.name ?? i.itemId
 .compact .portrait { width: 38px; height: 38px; }
 .title { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .eyebrow {
-    font-size: 0.6rem;
+    font-size: 0.7rem;
     font-weight: 700;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: #6f9a50;
+    color: color-mix(in srgb, #6f9a50 60%, var(--text-normal));
 }
 .name { font-size: 1.02rem; line-height: 1.15; }
 .compact .name { font-size: 0.88rem; }
@@ -219,7 +217,7 @@ const name = (i: PlacedHomesteadItem) => getSpecies(i.itemId)?.name ?? i.itemId
 .pick:hover { border-color: rgba(122, 170, 96, 0.8); }
 .pick-art { width: 36px; height: 36px; }
 .pick-art :global(svg) { width: 100%; height: 100%; }
-.pick-name { font-size: 0.6rem; color: var(--text-muted); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pick-name { font-size: 0.625rem; color: var(--text-muted); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .today {
     display: flex;
     align-items: center;

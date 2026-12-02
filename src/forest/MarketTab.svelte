@@ -189,7 +189,7 @@ function placedCount(id: string): number {
     left: 50%;
     bottom: -2px;
     transform: translateX(-50%);
-    font-size: 0.6rem;
+    font-size: 0.625rem;
     font-weight: 700;
     white-space: nowrap;
     padding: 1px 5px;
@@ -200,7 +200,7 @@ function placedCount(id: string): number {
 .body { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .title { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 0.85rem; }
 .tag {
-    font-size: 0.6rem;
+    font-size: 0.625rem;
     text-transform: uppercase;
     letter-spacing: 0.04em;
     padding: 1px 6px;

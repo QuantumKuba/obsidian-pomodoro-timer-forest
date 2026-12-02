@@ -315,7 +315,7 @@ const coinSvg = ICONS.coin
     border-radius: 50%;
     box-shadow: none;
     background: transparent;
-    color: var(--text-faint);
+    color: var(--text-muted);
     cursor: pointer;
 }
 .check svg {

@@ -58,25 +58,25 @@ function greeting(): string {
         <HudBar />
     {/if}
 
-    <nav class="tabs">
-        <button class:active={activeTab === 'village'} on:click={() => (activeTab = 'village')}>
+    <div class="tabs" role="tablist">
+        <button role="tab" aria-selected={activeTab === 'village'} class:active={activeTab === 'village'} on:click={() => (activeTab = 'village')}>
             <span class="ico">🏡</span>Village{#if ripeCrops}<span class="badge gold" title="Crops are ready to harvest">🧺</span>{:else if finds}<span class="badge gold" title="Finds are waiting to be picked up">✨</span>{:else if toPlace}<span class="badge">{toPlace}</span>{/if}
         </button>
-        <button class:active={activeTab === 'grove'} on:click={() => (activeTab = 'grove')}><span class="ico">🌲</span>Grove</button>
-        <button class:active={activeTab === 'isles'} on:click={() => (activeTab = 'isles')}>
+        <button role="tab" aria-selected={activeTab === 'grove'} class:active={activeTab === 'grove'} on:click={() => (activeTab = 'grove')}><span class="ico">🌲</span>Grove</button>
+        <button role="tab" aria-selected={activeTab === 'isles'} class:active={activeTab === 'isles'} on:click={() => (activeTab = 'isles')}>
             <span class="ico">🧭</span>Isles{#if horizon && !horizon.focus}<span class="badge gold" title="An island is waiting to be charted">?</span>{/if}
         </button>
-        <button class:active={activeTab === 'market'} on:click={() => (activeTab = 'market')}>
+        <button role="tab" aria-selected={activeTab === 'market'} class:active={activeTab === 'market'} on:click={() => (activeTab = 'market')}>
             <span class="ico">🛒</span>Market{#if affordable}<span class="dot" title="Something new is affordable"></span>{/if}
         </button>
-        <button class:active={activeTab === 'journey'} on:click={() => (activeTab = 'journey')}>
+        <button role="tab" aria-selected={activeTab === 'journey'} class:active={activeTab === 'journey'} on:click={() => (activeTab = 'journey')}>
             <span class="ico">📯</span>Journey{#if chestReady}<span class="badge gold">!</span>{:else if questsLeft}<span class="badge soft">{questsLeft}</span>{/if}
         </button>
-    </nav>
+    </div>
 
     <div class="content">
         {#if activeTab === 'village'}
-            <VillageTab bind:this={village} {full} on:market={() => (activeTab = 'market')} on:journey={() => (activeTab = 'journey')} on:isles={() => (activeTab = 'isles')} />
+            <VillageTab bind:this={village} {full} on:market={() => (activeTab = 'market')} on:isles={() => (activeTab = 'isles')} />
         {:else if activeTab === 'grove'}
             <GroveTab {full} />
         {:else if activeTab === 'isles'}

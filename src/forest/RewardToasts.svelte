@@ -185,15 +185,13 @@ function amounts(l: { sunlight?: number; coins?: number; xp?: number }): string 
 .pf-card.treasure { border-color: #e8c27a; }
 .pf-card.heart { border-color: rgba(122, 170, 96, 0.75); }
 .art.find { width: 64px; height: 64px; filter: drop-shadow(0 4px 10px rgba(255, 214, 120, 0.55)); }
-.heart-eyebrow { color: #6f9a50; }
+.heart-eyebrow { color: color-mix(in srgb, #6f9a50 60%, var(--text-normal)); }
 .art.person { width: 64px; height: 96px; }
 .rank-eyebrow {
     position: relative;
-    font-size: 0.62rem;
+    font-size: 0.72rem;
     font-weight: 700;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: #a8834a;
+    color: color-mix(in srgb, #a8834a 60%, var(--text-normal));
 }
 .rank-name {
     position: relative;

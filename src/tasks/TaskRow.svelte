@@ -128,12 +128,12 @@ function onKey(e: KeyboardEvent) {
     background-color: transparent;
     transition: background-color 0.12s;
 }
+/* Pomodoro progress: a thin bar along the bottom edge, like the board's lane bars */
 .row.has-progress {
-    background-image: linear-gradient(
-        to right,
-        color-mix(in srgb, var(--color-green) 15%, transparent) var(--pct),
-        transparent var(--pct)
-    );
+    background-image: linear-gradient(color-mix(in srgb, var(--color-green) 70%, transparent), color-mix(in srgb, var(--color-green) 70%, transparent));
+    background-size: var(--pct) 3px;
+    background-position: left bottom;
+    background-repeat: no-repeat;
 }
 .row:hover {
     background-color: var(--background-modifier-hover);
@@ -167,7 +167,7 @@ function onKey(e: KeyboardEvent) {
 }
 .status {
     margin-top: 2px;
-    color: var(--color-blue, var(--interactive-accent));
+    color: var(--text-muted);
 }
 .row.checked .status {
     color: var(--color-green);
