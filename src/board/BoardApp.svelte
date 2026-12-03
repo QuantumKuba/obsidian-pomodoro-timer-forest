@@ -6,7 +6,7 @@ import type { BoardCard } from './BoardModel'
 import { cardDone, laneRole, setCardBlockId } from './BoardModel'
 import { CardDragger } from './dnd'
 import { boardUsesKanbanDates, cardDueDate, kanbanPluginEnabled, newBlockId } from './cards'
-import type { BoardContext, FocusInfo } from './context'
+import { showMenu, type BoardContext, type FocusInfo } from './context'
 import Lane from './Lane.svelte'
 import FocusPill from './FocusPill.svelte'
 import BoardStats from './BoardStats.svelte'
@@ -47,6 +47,7 @@ let editingKey: string | null = null
 let addingLane = false
 let laneDraft = ''
 let laneInput: HTMLInputElement
+let announcement = ''
 
 /** A narrow pane (a phone, or a thin split) shows one lane at a time, with tabs to switch. */
 const NARROW = 620
@@ -188,6 +189,7 @@ $: ctx = {
     edit: (key: string) => (editingKey = key || null),
     cardMenu,
     toggleTimer: () => timer.toggleTimer(),
+    announce: (message: string) => (announcement = message),
 }
 
 // Rewards for this board's cards rise from the card itself instead of a toast
@@ -209,7 +211,7 @@ const unsubscribe = engine?.rewardEvents.subscribe((events) => {
 })
 onDestroy(() => unsubscribe?.())
 
-function cardMenu(card: BoardCard, e: MouseEvent) {
+function cardMenu(card: BoardCard, e: MouseEvent | KeyboardEvent) {
     const done = card.lane >= 0 && cardDone(card, roles[card.lane])
     const menu = new Menu()
     if (!done) {
@@ -225,6 +227,10 @@ function cardMenu(card: BoardCard, e: MouseEvent) {
             .setSection('card')
             .onClick(() => view.toggleCard(card.key)),
     )
+    const from = { lane: card.lane, index: card.index }
+    if (card.index > 0) menu.addItem((i) => i.setTitle('Move up').setIcon('arrow-up').setSection('move').onClick(() => view.moveCard(from, { lane: card.lane, index: card.index - 1 })))
+    if (card.index < (lanes[card.lane]?.cards.length ?? 0) - 1)
+        menu.addItem((i) => i.setTitle('Move down').setIcon('arrow-down').setSection('move').onClick(() => view.moveCard(from, { lane: card.lane, index: card.index + 1 })))
     lanes.forEach((lane, i) => {
         if (i === card.lane) return
         menu.addItem((item) =>
@@ -240,7 +246,7 @@ function cardMenu(card: BoardCard, e: MouseEvent) {
     menu.addItem((i) => i.setTitle('Copy link to card').setIcon('link').setSection('note').onClick(() => void copyLink(card)))
     menu.addItem((i) => i.setTitle('Archive').setIcon('archive').setSection('danger').onClick(() => view.archiveCard(card.key)))
     menu.addItem((i) => i.setTitle('Delete').setIcon('trash-2').setSection('danger').onClick(() => view.deleteCard(card.key)))
-    menu.showAtMouseEvent(e)
+    showMenu(menu, e)
 }
 
 /** A `[[note#^id]]` link to the card, giving it a block id when it has none. */
@@ -276,7 +282,7 @@ function boardMenu(e: MouseEvent) {
                 }),
         )
     }
-    menu.showAtMouseEvent(e)
+    showMenu(menu, e)
 }
 
 async function startLane() {
@@ -495,120 +501,128 @@ $: if (narrow && tabsEl) {
         </div>
     {:else}
         <header class="board-head">
-            <div class="title-row">
-                <h1 title={path}>{$note.name}</h1>
-                <button
-                    class="dedicate-chip"
-                    class:set={dedicated}
-                    class:open={showDedicate}
-                    title={dedicated
-                        ? 'Dedicated topic / project — focusing on any card here counts toward this too. Click to edit.'
-                        : 'Dedicate this board to a tag or project so every card inherits it'}
-                    on:click={() => void openDedicate()}
-                >
-                    {#if dedicated}
-                        {#if boardProject}
-                            <span class="proj-badge"><Icon name="folder" size={11} />{boardProject}</span>
-                        {/if}
-                        {#each boardTags as t (t)}
-                            <span class="tag-badge">{t}</span>
-                        {/each}
-                        {#if matchingIslands.length > 0}
-                            <span class="isle-badge" title="Builds {islandName(matchingIslands[0])}">🏝️ {islandName(matchingIslands[0])}</span>
-                        {:else if boardSpecies}
-                            <span class="flora-badge" title="Grows {boardSpecies.name}">🌱 {boardSpecies.name}</span>
-                        {/if}
-                    {:else}
-                        <Icon name="tag" size={11} />
-                        <span>Dedicate</span>
-                    {/if}
-                </button>
-            </div>
-            <div class="summary">
-                <span class="counts">
-                    <span><b>{counts.backlog}</b> to do</span>
-                    <span class="sep">·</span>
-                    <span class:hot={counts.active > 0}><b>{counts.active}</b> in progress</span>
-                    <span class="sep">·</span>
-                    <span><b>{counts.done}</b> finished</span>
-                </span>
-                {#if total > 0}
-                    <div class="progress" title="{pct}% of the cards on the board are finished" aria-hidden="true">
-                        <span class="seg done" style="flex-grow:{counts.done}"></span>
-                        <span class="seg active" style="flex-grow:{counts.active}"></span>
-                        <span class="seg backlog" style="flex-grow:{counts.backlog}"></span>
-                    </div>
-                    <span class="pct">{pct}%</span>
-                {/if}
-            </div>
-            <div class="focus-slot">
-                <FocusPill {timer} {tracker} {path} onShowCard={showCard} compact={narrow} {boardTags} {boardProject} />
-            </div>
-
-            <div class="today" title="Today, across all your boards and notes">
-                <span class="kpi"><Icon name="check-circle" size={13} /><b>{$todayLog.cardsCompleted ?? 0}</b> cards today</span>
-                <span class="kpi"><Icon name="clock" size={13} /><b>{$todayLog.totalMinutes}</b> min focus</span>
-                {#if nextMilestone}
-                    <span class="kpi milestone" title="Cards finished on this board, and the next milestone">
-                        <Icon name="trophy" size={13} /><span><b>{shipped}</b>/{nextMilestone}</span>
-                    </span>
-                {/if}
-            </div>
-            <div class="ledger">
-                <span class="lvl" title="{$levelInfo.title} · {$levelInfo.into}/{$levelInfo.needed} XP to level {$levelInfo.level + 1}">
-                    <span class="lvl-num">{$levelInfo.level}</span>
-                    <span class="xp"><span class="xp-fill" style="width:{Math.round($levelInfo.ratio * 100)}%"></span></span>
-                </span>
-                <span class="res" title="Coins">{@html ICONS.coin}<b>{$coins}</b></span>
-                <span class="res streak" class:lit={$streak.current > 0} title="Focus streak · longest {$streak.longest} days">{@html ICONS.flame}<b>{$streak.current}</b></span>
-            </div>
-            <div class="tools">
-                <div class="search-wrap">
-                    <label class="search" class:on={!!query}>
-                        <Icon name="search" size={13} />
-                        <input
-                            bind:this={searchEl}
-                            bind:value={query}
-                            type="text"
-                            placeholder="Filter or #tag"
-                            aria-label="Filter cards"
-                            on:focus={() => (searchFocused = true)}
-                            on:blur={() => window.setTimeout(() => (searchFocused = false), 120)}
-                            on:keydown={onSearchKey}
-                        />
-                        {#if query}
-                            <button class="clear" aria-label="Clear the filter" on:click={() => (query = '')}><Icon name="x" size={12} /></button>
-                        {/if}
-                    </label>
-                    {#if searchSuggestions.length > 0}
-                        <div class="search-suggest" role="listbox" aria-label="Filter by tag">
-                            {#each searchSuggestions as tag, idx (tag)}
-                                <button
-                                    type="button"
-                                    role="option"
-                                    aria-selected={idx === searchSuggestIdx}
-                                    class="suggest-opt"
-                                    class:active={idx === searchSuggestIdx}
-                                    on:pointerdown|preventDefault
-                                    on:click={() => {
-                                        query = tag
-                                        searchFocused = false
-                                    }}
-                                >
-                                    {tag}
-                                </button>
+            <div class="head-row">
+                <div class="title-row">
+                    <h1 title={path}>{$note.name}</h1>
+                    <button
+                        class="dedicate-chip"
+                        class:set={dedicated}
+                        class:open={showDedicate}
+                        aria-expanded={showDedicate}
+                        title={dedicated
+                            ? `Dedicated topic / project — focusing on any card here counts toward this too. ${Platform.isMobile ? 'Tap' : 'Click'} to edit.`
+                            : 'Dedicate this board to a tag or project so every card inherits it'}
+                        on:click={() => void openDedicate()}
+                    >
+                        {#if dedicated}
+                            {#if boardProject}
+                                <span class="proj-badge"><Icon name="folder" size={11} />{boardProject}</span>
+                            {/if}
+                            {#each boardTags as t (t)}
+                                <span class="tag-badge">{t}</span>
                             {/each}
+                            {#if matchingIslands.length > 0}
+                                <span class="isle-badge" title="Builds {islandName(matchingIslands[0])}"><Icon name="map" size={11} />{islandName(matchingIslands[0])}</span>
+                            {:else if boardSpecies}
+                                <span class="flora-badge" title="Grows {boardSpecies.name}"><Icon name="sprout" size={11} />{boardSpecies.name}</span>
+                            {/if}
+                        {:else}
+                            <Icon name="tag" size={12} />
+                            <span class="dedicate-label">Dedicate</span>
+                        {/if}
+                    </button>
+                </div>
+                <div class="tools">
+                    <div class="search-wrap">
+                        <label class="search" class:on={!!query}>
+                            <Icon name="search" size={13} />
+                            <input
+                                bind:this={searchEl}
+                                bind:value={query}
+                                type="text"
+                                placeholder="Filter or #tag"
+                                aria-label="Filter cards"
+                                on:focus={() => (searchFocused = true)}
+                                on:blur={() => window.setTimeout(() => (searchFocused = false), 120)}
+                                on:keydown={onSearchKey}
+                            />
+                            {#if query}
+                                <button class="clear" aria-label="Clear the filter" on:click={() => (query = '')}><Icon name="x" size={12} /></button>
+                            {/if}
+                        </label>
+                        {#if searchSuggestions.length > 0}
+                            <div class="search-suggest" role="listbox" aria-label="Filter by tag">
+                                {#each searchSuggestions as tag, idx (tag)}
+                                    <button
+                                        type="button"
+                                        role="option"
+                                        aria-selected={idx === searchSuggestIdx}
+                                        class="suggest-opt"
+                                        class:active={idx === searchSuggestIdx}
+                                        on:pointerdown|preventDefault
+                                        on:click={() => {
+                                            query = tag
+                                            searchFocused = false
+                                        }}
+                                    >
+                                        {tag}
+                                    </button>
+                                {/each}
+                            </div>
+                        {/if}
+                    </div>
+                    <button class="tool" class:on={showStats} aria-pressed={showStats} aria-label="Board statistics" on:click={() => (showStats = !showStats)}>
+                        <Icon name="chart" size={15} />
+                    </button>
+                    <button class="tool" aria-label="Board options" on:click={boardMenu}>
+                        <Icon name="more" size={15} />
+                    </button>
+                </div>
+            </div>
+            <div class="status-row">
+                <!-- Leading: this board. Trailing: you, today, and the session running now -->
+                <div class="summary">
+                    <span class="counts">
+                        <span><b>{counts.backlog}</b> to do</span>
+                        <span class="sep" aria-hidden="true">·</span>
+                        <span class:hot={counts.active > 0}><b>{counts.active}</b> in progress</span>
+                        <span class="sep" aria-hidden="true">·</span>
+                        <span><b>{counts.done}</b> finished</span>
+                    </span>
+                    {#if total > 0}
+                        <div class="progress" title="{pct}% of the cards on the board are finished" aria-hidden="true">
+                            <span class="seg done" style="flex-grow:{counts.done}"></span>
+                            <span class="seg active" style="flex-grow:{counts.active}"></span>
+                            <span class="seg backlog" style="flex-grow:{counts.backlog}"></span>
                         </div>
+                        <span class="pct">{pct}%</span>
+                    {/if}
+                    {#if nextMilestone}
+                        <span class="kpi milestone" title="Cards finished on this board, and the next milestone">
+                            <Icon name="trophy" size={13} /><span><b>{shipped}</b>/{nextMilestone}</span>
+                        </span>
                     {/if}
                 </div>
-                <button class="tool" class:on={showStats} aria-pressed={showStats} title="Board statistics" aria-label="Board statistics" on:click={() => (showStats = !showStats)}>
-                    <Icon name="chart" size={15} />
-                </button>
-                <button class="tool" title="Board options" aria-label="Board options" on:click={boardMenu}>
-                    <Icon name="more" size={15} />
-                </button>
+                <div class="player">
+                    <div class="today" title="Today, across all your boards and notes">
+                        <span class="kpi"><Icon name="check-circle" size={13} /><b>{$todayLog.cardsCompleted ?? 0}</b> cards today</span>
+                        <span class="kpi"><Icon name="clock" size={13} /><b>{$todayLog.totalMinutes}</b> min focus</span>
+                    </div>
+                    <div class="ledger">
+                        <span class="lvl" title="{$levelInfo.title} · {$levelInfo.into}/{$levelInfo.needed} XP to level {$levelInfo.level + 1}">
+                            <span class="lvl-num">{$levelInfo.level}</span>
+                            <span class="xp"><span class="xp-fill" style="width:{Math.round($levelInfo.ratio * 100)}%"></span></span>
+                        </span>
+                        <span class="res" title="Coins">{@html ICONS.coin}<b>{$coins}</b></span>
+                        <span class="res streak" class:lit={$streak.current > 0} title="Focus streak · longest {$streak.longest} days">{@html ICONS.flame}<b>{$streak.current}</b></span>
+                    </div>
+                    <div class="focus-slot">
+                        <FocusPill {timer} {tracker} {path} onShowCard={showCard} compact={narrow} {boardTags} {boardProject} />
+                    </div>
+                </div>
             </div>
         </header>
+        <p class="pf-sr-only" role="status" aria-live="polite">{announcement}</p>
 
         {#if showDedicate}
             <section class="dedicate-panel" aria-label="Board topic and project dedication">
@@ -696,7 +710,7 @@ $: if (narrow && tabsEl) {
                                 title="Link this board to {islandName(isl)}"
                                 on:click={() => (active ? removeDedicateTag(isl.focus.value) : addDedicateTag(isl.focus.value))}
                             >
-                                🏝️ {islandName(isl)} · {isl.focus.value}
+                                <Icon name="map" size={10} />{islandName(isl)} · {isl.focus.value}
                             </button>
                         {/each}
                         {#each dedicatePool.filter((s) => !s.sources.includes('island')).slice(0, 8) as s (s.tag)}
@@ -762,7 +776,7 @@ $: if (narrow && tabsEl) {
                         <span class="n">{lane.cards.length}</span>
                     </button>
                 {/each}
-                <button class="tab add" aria-label="Add a lane" title="Add a lane" on:click={startLane}><Icon name="plus" size={13} /></button>
+                <button class="tab add" aria-label="Add a lane" on:click={startLane}><Icon name="plus" size={13} /></button>
             </nav>
         {/if}
 
@@ -857,20 +871,35 @@ $: if (narrow && tabsEl) {
     --pf-card-shadow-hover: 0 8px 20px -8px rgba(0, 0, 0, 0.6), 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
-/* The header is a grid, so a narrow board can lay the same pieces out differently */
+/* Two rows: the board's name and its tools, then the board's progress (leading) and yours (trailing) */
 .board-head {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    grid-template-areas:
-        'title   title  focus'
-        'summary summary focus'
-        'today   ledger tools';
-    align-items: center;
-    column-gap: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--pf-space-2);
     padding: 14px 16px 12px;
 }
+.head-row {
+    display: flex;
+    align-items: center;
+    gap: var(--pf-space-3);
+    min-width: 0;
+}
+.status-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--pf-space-2) var(--pf-space-5);
+    min-height: 40px;
+}
+.player {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--pf-space-2) var(--pf-space-4);
+    margin-left: auto;
+}
 .title-row {
-    grid-area: title;
+    flex: 1;
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -893,27 +922,25 @@ h1 {
     flex-wrap: wrap;
     gap: 5px;
     height: auto;
-    min-height: 24px;
-    padding: 2px 9px;
-    border-radius: 99px;
-    border: 1px dashed var(--background-modifier-border);
+    min-height: 26px;
+    padding: 2px 10px 2px 9px;
+    border-radius: var(--pf-radius-pill);
+    border: 1px solid var(--pf-hairline);
     box-shadow: none;
     background: transparent;
-    color: var(--text-faint);
-    font-size: 0.71rem;
+    color: var(--text-muted);
+    font-size: var(--pf-text-footnote);
     font-weight: 600;
     cursor: pointer;
-    transition: border-color 0.14s, background-color 0.14s, color 0.14s;
+    transition: border-color var(--pf-dur-fast), background-color var(--pf-dur-fast), color var(--pf-dur-fast);
 }
 .dedicate-chip:hover,
 .dedicate-chip.open {
-    border-style: solid;
     border-color: var(--interactive-accent);
     color: var(--text-normal);
     background: color-mix(in srgb, var(--interactive-accent) 10%, transparent);
 }
 .dedicate-chip.set {
-    border-style: solid;
     border-color: color-mix(in srgb, var(--interactive-accent) 32%, var(--background-modifier-border));
     background: color-mix(in srgb, var(--interactive-accent) 8%, var(--pf-card-bg));
     color: var(--text-normal);
@@ -930,18 +957,19 @@ h1 {
 }
 .isle-badge,
 .flora-badge {
-    font-size: 0.67rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: var(--pf-text-caption);
     color: var(--text-muted);
     font-weight: 500;
 }
 .summary {
-    grid-area: summary;
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 2px 6px;
-    margin-top: 3px;
-    font-size: 0.76rem;
+    font-size: var(--pf-text-sub);
     color: var(--text-muted);
 }
 .counts {
@@ -989,25 +1017,24 @@ h1 {
     font-variant-numeric: tabular-nums;
 }
 .focus-slot {
-    grid-area: focus;
-    justify-self: end;
     min-width: 0;
     max-width: 100%;
 }
 
 .today {
-    grid-area: today;
     display: flex;
     align-items: center;
     gap: 14px;
     flex-wrap: wrap;
-    margin-top: 10px;
+}
+.milestone {
+    margin-left: var(--pf-space-3);
 }
 .kpi {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 0.74rem;
+    font-size: var(--pf-text-footnote);
     color: var(--text-muted);
     white-space: nowrap;
 }
@@ -1016,18 +1043,17 @@ h1 {
     font-variant-numeric: tabular-nums;
 }
 .kpi :global(.pf-icon) {
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
 }
 .kpi.milestone :global(.pf-icon) {
     color: var(--color-yellow);
 }
 .ledger {
-    grid-area: ledger;
     display: flex;
     align-items: center;
     gap: 12px;
-    margin-top: 10px;
-    justify-self: end;
+    padding-left: var(--pf-space-4);
+    border-left: 1px solid var(--pf-hairline);
 }
 .lvl {
     display: inline-flex;
@@ -1058,7 +1084,7 @@ h1 {
     display: block;
     height: 100%;
     border-radius: 4px;
-    background: linear-gradient(90deg, #f2c94c, #e2a336);
+    background: var(--color-yellow);
 }
 .res {
     display: inline-flex;
@@ -1071,21 +1097,23 @@ h1 {
     width: 14px;
     height: 14px;
 }
-.streak {
+/* An unlit streak greys its flame only; the number stays readable */
+.streak :global(svg) {
     filter: grayscale(1);
-    opacity: 0.55;
+    opacity: 0.6;
 }
-.streak.lit {
+.streak:not(.lit) b {
+    color: var(--text-muted);
+}
+.streak.lit :global(svg) {
     filter: none;
     opacity: 1;
 }
 .tools {
-    grid-area: tools;
+    flex: none;
     display: flex;
     align-items: center;
     gap: 4px;
-    margin-top: 10px;
-    justify-self: end;
 }
 .search-wrap {
     position: relative;
@@ -1094,7 +1122,7 @@ h1 {
     position: relative;
     display: flex;
     align-items: center;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
 }
 .search-suggest {
     position: absolute;
@@ -1158,7 +1186,7 @@ h1 {
     border: none;
     box-shadow: none;
     background: transparent;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
     cursor: pointer;
 }
 .tool {
@@ -1238,14 +1266,15 @@ h1 {
     font-weight: 650;
 }
 .hint {
-    font-size: 0.66rem;
-    color: var(--text-faint);
+    font-size: var(--pf-text-caption);
+    color: var(--pf-text-tertiary);
 }
 .filter-note {
     margin: -8px 16px 10px;
     font-size: 0.7rem;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
 }
+
 
 .setup {
     max-width: 440px;
@@ -1321,7 +1350,7 @@ h1 {
 }
 .dedicate-field small {
     font-weight: 400;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
 }
 .dedicate-field input {
     height: 30px;
@@ -1429,8 +1458,8 @@ h1 {
     color: var(--text-accent, var(--interactive-accent));
 }
 .d-suggest-hint {
-    font-size: 0.68rem;
-    color: var(--text-faint);
+    font-size: var(--pf-text-caption);
+    color: var(--pf-text-tertiary);
 }
 .dedicate-picks {
     display: flex;
@@ -1438,6 +1467,9 @@ h1 {
     gap: 5px;
 }
 .pick-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     height: auto;
     padding: 3px 9px;
     border-radius: 99px;
@@ -1478,7 +1510,7 @@ h1 {
     cursor: pointer;
 }
 .d-clear:hover {
-    color: var(--color-red);
+    color: var(--pf-danger-text);
 }
 
 .tag-strip {
@@ -1522,8 +1554,8 @@ h1 {
     color: var(--text-on-accent, #fff);
 }
 .strip-n {
-    font-size: 0.65rem;
-    opacity: 0.75;
+    font-size: var(--pf-text-caption);
+    font-weight: 500;
     font-variant-numeric: tabular-nums;
 }
 
@@ -1546,52 +1578,110 @@ h1 {
     min-height: 36px;
     font-size: 0.84rem;
 }
+/* Touch screens: every control gets a 44 pt target; pills keep their look inside a taller hit area */
 :global(body.is-mobile) .strip-pill {
-    height: 28px;
+    position: relative;
+    z-index: 0;
+    height: 44px;
     font-size: 0.76rem;
+    border-color: transparent;
+    background: transparent;
+}
+:global(body.is-mobile) .strip-pill::before {
+    content: '';
+    position: absolute;
+    inset: 8px 0;
+    z-index: -1;
+    border-radius: var(--pf-radius-pill);
+    border: 1px solid var(--pf-hairline);
+    background: var(--pf-card-bg);
+}
+:global(body.is-mobile) .strip-pill.on {
+    background: transparent;
+}
+:global(body.is-mobile) .strip-pill.on::before {
+    border-color: var(--interactive-accent);
+    background: var(--interactive-accent);
+}
+:global(body.is-mobile) .tag-strip {
+    padding-bottom: 0;
 }
 :global(body.is-mobile) .dedicate-chip {
-    min-height: 28px;
+    position: relative;
+    min-height: 32px;
     font-size: 0.76rem;
 }
+:global(body.is-mobile) .dedicate-chip::after {
+    content: '';
+    position: absolute;
+    inset: -6px -2px;
+}
+:global(body.is-mobile) .tool {
+    width: 44px;
+    height: 44px;
+}
+:global(body.is-mobile) .tools {
+    gap: 0;
+    margin-right: -8px;
+}
 .narrow .board-head {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-        'title  tools'
-        'ledger summary'
-        'focus  focus';
-    column-gap: 10px;
+    gap: var(--pf-space-1);
     padding: 10px 12px 8px;
 }
 .narrow h1 {
     font-size: 1.12rem;
 }
+/* On a narrow board the empty chip is just its tag icon, so the title keeps its line */
+.narrow .dedicate-chip:not(.set) {
+    padding: 0;
+    width: 32px;
+    justify-content: center;
+}
+.narrow .dedicate-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
 .narrow .today,
-.narrow .counts {
+.narrow .counts,
+.narrow .milestone {
     display: none;
 }
+.narrow .status-row {
+    column-gap: 10px;
+    min-height: 0;
+}
+.narrow .player {
+    display: contents;
+}
+.narrow .ledger {
+    order: 1;
+    gap: 10px;
+    padding-left: 0;
+    border-left: none;
+}
 .narrow .summary {
-    justify-self: end;
-    margin-top: 6px;
+    order: 2;
+    margin-left: auto;
     flex-wrap: nowrap;
 }
 .narrow .progress {
     width: 72px;
     margin-left: 0;
 }
-.narrow .ledger {
-    justify-self: start;
-    margin-top: 6px;
-    gap: 10px;
-}
-.narrow .tools {
-    margin-top: 0;
-}
 .narrow .focus-slot {
-    justify-self: stretch;
-    margin-top: 8px;
+    order: 3;
+    flex-basis: 100%;
+    margin-top: 4px;
 }
 /* The filter is a button until it is tapped or has something in it */
+:global(body.is-mobile) .narrow .search input {
+    width: 44px;
+    height: 44px;
+}
 .narrow .search input {
     width: 30px;
     padding: 0;
@@ -1609,6 +1699,30 @@ h1 {
 }
 .narrow .search > :global(.pf-icon) {
     color: var(--text-muted);
+}
+:global(body.is-mobile) .narrow .search:not(:focus-within):not(.on) > :global(.pf-icon) {
+    left: 15px;
+}
+/* The tab pills stay 32 px to the eye; an invisible margin around them makes the 44 pt target */
+:global(body.is-mobile) .lane-tabs {
+    padding-top: 8px;
+    padding-bottom: 14px;
+}
+:global(body.is-mobile) .tab {
+    position: relative;
+    font-size: 0.8rem;
+}
+:global(body.is-mobile) .tab::after {
+    content: '';
+    position: absolute;
+    inset: -7px -3px;
+}
+:global(body.is-mobile) .tab.add::after {
+    inset: -7px -9px -7px -3px;
+}
+/* The hit area already covers a finger, so the tabs do not grow while a card is dragged and the lanes below stay put */
+:global(body.is-mobile) .lane-tabs.dragging .tab:not(.add) {
+    height: 32px;
 }
 
 .lane-tabs {
@@ -1641,13 +1755,13 @@ h1 {
     transition: background-color 0.15s, border-color 0.15s, color 0.15s, height 0.15s;
 }
 .tab :global(.pf-icon) {
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
 }
 .tab.active :global(.pf-icon) {
     color: var(--interactive-accent);
 }
 .tab.done :global(.pf-icon) {
-    color: var(--color-green);
+    color: var(--pf-growth-text);
 }
 .tab.on {
     color: var(--text-normal);
@@ -1663,10 +1777,10 @@ h1 {
 .tab .n {
     font-weight: 700;
     font-variant-numeric: tabular-nums;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
 }
 .tab.over .n {
-    color: var(--color-orange);
+    color: var(--pf-warn-text);
 }
 .tab.add {
     width: 32px;

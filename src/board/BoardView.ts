@@ -531,7 +531,7 @@ export class BoardView extends TextFileView {
     }
 
     /** Opens the card's line in the note, in a new tab when a modifier key is held. */
-    public async openCardInNote(key: string, evt?: MouseEvent): Promise<void> {
+    public async openCardInNote(key: string, evt?: MouseEvent | KeyboardEvent): Promise<void> {
         const card = this.card(key)
         if (!card || !this.file) return
         await this.flush()

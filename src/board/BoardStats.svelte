@@ -55,7 +55,7 @@ const long = (d: string) => parseDateKey(d).toLocaleDateString(undefined, { week
         <div class="tile">
             <span class="k">Estimates on target</span>
             <span class="v">{pct(onTarget, estimated.length)}</span>
-            <span class="d">{estimated.length ? `${onTarget} of ${estimated.length} estimated cards` : 'plan 🍅 on cards to see this'}</span>
+            <span class="d">{estimated.length ? `${onTarget} of ${estimated.length} estimated cards` : 'plan pomodoros on cards to see this'}</span>
         </div>
         <div class="tile">
             <span class="k">On time</span>
@@ -64,7 +64,7 @@ const long = (d: string) => parseDateKey(d).toLocaleDateString(undefined, { week
         </div>
         <div class="tile">
             <span class="k">Focus behind them</span>
-            <span class="v">{focusWeek}<small> 🍅</small></span>
+            <span class="v">{focusWeek}<small>{' pomodoros'}</small></span>
             <span class="d">on cards finished this week</span>
         </div>
         <div class="tile">
@@ -118,11 +118,11 @@ const long = (d: string) => parseDateKey(d).toLocaleDateString(undefined, { week
     border: 1px solid var(--pf-card-border);
 }
 .k {
-    font-size: 0.64rem;
+    font-size: var(--pf-text-caption);
     font-weight: 650;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
 }
 .v {
     font-size: 1.3rem;
@@ -140,17 +140,17 @@ const long = (d: string) => parseDateKey(d).toLocaleDateString(undefined, { week
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 0.68rem;
+    font-size: var(--pf-text-caption);
     color: var(--text-muted);
 }
 .d.up {
-    color: var(--color-green);
+    color: var(--pf-growth-text);
 }
 .d.down {
-    color: var(--color-orange);
+    color: var(--pf-warn-text);
 }
 .warn {
-    color: var(--color-orange);
+    color: var(--pf-warn-text);
 }
 .chart {
     grid-row: span 2;
@@ -183,8 +183,8 @@ const long = (d: string) => parseDateKey(d).toLocaleDateString(undefined, { week
     background: var(--color-green);
 }
 .day {
-    font-size: 0.625rem;
-    color: var(--text-faint);
+    font-size: var(--pf-text-caption);
+    color: var(--pf-text-tertiary);
 }
 .milestone {
     display: flex;

@@ -2,6 +2,7 @@
  * Regenerates docs/images/* from the plugin's real renderer and components.
  *   node scripts/readme-images/build.mjs            all images
  *   node scripts/readme-images/build.mjs board      only names containing "board"
+ *   PF_BUILD=/tmp/b PF_IMAGES=/tmp/shots node …    private build and output dirs
  * Needs Google Chrome (set CHROME=/path/to/chrome to override) and Node 22+.
  * The three animations (timer-growth.gif, bridge.gif, village-day.gif) also need ffmpeg; without it
  * they are skipped.
@@ -17,8 +18,9 @@ import { openChrome } from './chrome.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(here, '../..')
-const build = path.join(here, '.build')
-const images = path.join(root, 'docs/images')
+// PF_BUILD / PF_IMAGES let several runs work side by side (e.g. preview shots outside docs/images)
+const build = path.resolve(here, process.env.PF_BUILD || '.build')
+const images = path.resolve(root, process.env.PF_IMAGES || 'docs/images')
 const chromeBin = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 fs.rmSync(build, { recursive: true, force: true })
 fs.mkdirSync(build, { recursive: true })
@@ -80,6 +82,16 @@ ui('panel-heart-tree', 'scene=forest&tab=journey', 356, 2200, { clip: around('.p
 ui('panel-tasks', 'scene=tasks&pins=2', 356, 1000, { clip: downTo('.panel', 12) })
 ui('panel-tasks-subtasks', 'scene=tasks&pins=2&focus=sub', 356, 1000, { clip: downTo('.panel', 12) })
 ui('panel-tasks-edit', 'scene=tasks&press=.edit&nth=1&focus=1&tracking=1', 356, 1300, { clip: downTo('.group', 12, 0), settle: 1500 })
+// Light-theme and phone previews of the panels (not used by the README)
+if (process.env.PF_IMAGES) {
+    ui('panel-light-sidebar', 'scene=sidebar&theme=light', 356, 900, { clip: downTo('svg.pf-scene', 14) })
+    ui('panel-light-tasks', 'scene=tasks&pins=2&theme=light', 356, 1000, { clip: downTo('.panel', 12) })
+    ui('panel-light-tasks-edit', 'scene=tasks&press=.edit&nth=1&focus=1&tracking=1&theme=light', 356, 1300, { clip: downTo('.group', 12, 0), settle: 1500 })
+    ui('panel-phone-sidebar', 'scene=sidebar&mobile=1', 390, 900, { clip: downTo('svg.pf-scene', 14) })
+    ui('panel-note-extend', 'scene=sidebar&note=extend', 356, 1100, { clip: downTo('.today', 14) })
+    ui('panel-light-note-checkin', 'scene=sidebar&note=checkin&theme=light', 356, 1100, { clip: downTo('.today', 14) })
+    ui('panel-phone-tasks', 'scene=tasks&pins=2&mobile=1', 390, 1000, { clip: downTo('.panel', 12) })
+}
 ui('homestead-full', 'scene=homestead&select=cabin', 1360, 900, { pad: 0, extra: 'body{height:900px;overflow:hidden}', clip: around('.pf-forest > *', 28) })
 ui('homestead-heart-tree', 'scene=homestead&select=heart', 1360, 900, { pad: 0, extra: 'body{height:900px;overflow:hidden}', clip: around('.pf-forest > *', 28) })
 ui('isles-full', 'scene=homestead&tab=isles', 1360, 1100, { pad: 0, extra: 'body{height:1100px;overflow:hidden}', clip: around('.pf-forest > *', 28) })

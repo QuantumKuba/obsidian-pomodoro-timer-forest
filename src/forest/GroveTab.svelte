@@ -5,6 +5,7 @@ import { plantedTreeSvg } from '../assets/floraAssets'
 import { getSpecies } from '../assets/floraCatalog'
 import { addDays, dateKey, parseDateKey } from '../services/Progression'
 import type { PlantedTree } from '../types/forest'
+import Icon from '../tasks/Icon.svelte'
 
 export let full = false
 
@@ -80,6 +81,7 @@ function heat(count: number): number {
         {#if withered}<div><span class="num wither">{withered}</span><span class="lbl">withered</span></div>{/if}
     </div>
 
+    <!-- Pointer shortcut only: the list below is the keyboard and screen-reader path to every tree -->
     <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-static-element-interactions -->
     <div class="island" on:click={onSceneClick}>
         {@html sceneHtml}
@@ -92,27 +94,37 @@ function heat(count: number): number {
 
     {#if focusTree}
         {@const sp = getSpecies(focusTree.speciesId)}
-        <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-static-element-interactions -->
-        <div class="tree-card {focusTree.notePath ? 'link' : ''}" on:click={() => focusTree && open(focusTree)}>
-            <div class="tc-art">{@html plantedTreeSvg(focusTree)}</div>
-            <div class="tc-body">
+        <!-- A button only when there is a note to open -->
+        <svelte:element
+            this={focusTree.notePath ? 'button' : 'div'}
+            class="tree-card"
+            class:link={!!focusTree.notePath}
+            role={focusTree.notePath ? undefined : 'group'}
+            on:click={() => focusTree && open(focusTree)}>
+            <span class="tc-art">{@html plantedTreeSvg(focusTree)}</span>
+            <span class="tc-body">
                 <strong>{focusTree.status === 'withered' ? `Withered ${sp?.name || ''}` : focusTree.status === 'young' ? `Young ${sp?.name || ''} · harvested early` : sp?.name}</strong>
-                <span>{time(focusTree)} · {focusTree.durationMinutes}m</span>
-                {#if focusTree.taskText}<span class="task">✔ {focusTree.taskText}</span>{/if}
-                {#if focusTree.notePath}<span class="note">📄 {focusTree.notePath.split('/').pop()?.replace(/\.md$/, '')} — open</span>{/if}
-            </div>
-        </div>
+                <span class="tc-meta">{time(focusTree)} · {focusTree.durationMinutes}m</span>
+                {#if focusTree.taskText}<span class="task"><Icon name="check" size={12} />{focusTree.taskText}</span>{/if}
+                {#if focusTree.notePath}<span class="note"><Icon name="file-text" size={12} />Open {focusTree.notePath.split('/').pop()?.replace(/\.md$/, '')}</span>{/if}
+            </span>
+        </svelte:element>
     {/if}
 
     {#if trees.length}
         <div class="list">
             {#each [...trees].reverse() as t (t.id)}
-                <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-static-element-interactions -->
-                <div class="row {t.status}" class:active={t.id === focusTreeId} on:click={() => (focusTreeId = t.id)} on:dblclick={() => open(t)}>
-                    <span class="r-art">{@html plantedTreeSvg(t)}</span>
-                    <span class="r-time">{time(t)}</span>
-                    <span class="r-text">{t.taskText || t.notePath?.split('/').pop()?.replace(/\.md$/, '') || getSpecies(t.speciesId)?.name}</span>
-                    <span class="r-dur">{t.durationMinutes}m</span>
+                <div class="row-line">
+                    <button class="row {t.status}" class:active={t.id === focusTreeId} aria-pressed={t.id === focusTreeId} on:click={() => (focusTreeId = t.id)} on:dblclick={() => open(t)}>
+                        <span class="r-art">{@html plantedTreeSvg(t)}</span>
+                        <span class="r-time">{time(t)}</span>
+                        <span class="r-text">{t.taskText || t.notePath?.split('/').pop()?.replace(/\.md$/, '') || getSpecies(t.speciesId)?.name}</span>
+                        <span class="r-dur">{t.durationMinutes}m</span>
+                    </button>
+                    <!-- Double-click is pointer-only: the selected row also gets a visible way in -->
+                    {#if t.id === focusTreeId && t.notePath}
+                        <button class="open-note" on:click={() => open(t)}>Open note</button>
+                    {/if}
                 </div>
             {/each}
         </div>
@@ -125,7 +137,8 @@ function heat(count: number): number {
                 <button
                     class="cell h{heat(d.count)}"
                     class:sel={d.key === selectedDateKey}
-                    title="{label(d.key)}: {d.count} pomodoro{d.count === 1 ? '' : 's'}"
+                    aria-label="{label(d.key)}: {d.count} pomodoro{d.count === 1 ? '' : 's'}"
+                    aria-pressed={d.key === selectedDateKey}
                     on:click={() => { selectedDateKey = d.key; focusTreeId = null }}></button>
             {/each}
         </div>
@@ -136,44 +149,50 @@ function heat(count: number): number {
 .pf-grove {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--pf-space-3);
 }
 .nav {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 4px 6px;
-    border-radius: 10px;
-    background: var(--background-secondary);
-    border: 1px solid var(--background-modifier-border);
+    padding: 2px;
+    border-radius: var(--pf-radius-m);
+    background: var(--pf-surface-raised);
 }
 .arrow {
+    min-width: 32px;
+    height: 28px;
     background: none;
     box-shadow: none;
     border: none;
-    font-size: 1.3rem;
-    padding: 0 10px;
+    font-size: 1.2rem;
+    line-height: 1;
+    padding: 0 var(--pf-space-2);
+    border-radius: var(--pf-radius-s);
     cursor: pointer;
     color: var(--text-muted);
 }
-.arrow:disabled { opacity: 0.3; }
-.date { display: flex; gap: 8px; align-items: center; font-size: 0.85rem; }
-.today { font-size: 0.68rem; padding: 1px 8px; }
+.arrow:hover:not(:disabled) { color: var(--text-normal); background: var(--background-modifier-hover); }
+.arrow:disabled { opacity: 0.3; cursor: default; }
+.date { display: flex; gap: var(--pf-space-2); align-items: center; font-size: var(--pf-text-sub); }
+.today { height: 22px; font-size: var(--pf-text-caption); padding: 0 var(--pf-space-2); }
+:global(.is-mobile) .arrow, :global(.is-mobile) .today, :global(.is-mobile) .open-note { height: 44px; min-width: 44px; }
 .summary {
     display: flex;
     justify-content: space-around;
     text-align: center;
 }
 .summary div { display: flex; flex-direction: column; }
-.num { font-size: 1.15rem; font-weight: 800; }
-.num.grown { color: #43a047; }
-.num.wither { color: #a1887f; }
-.lbl { font-size: 0.68rem; color: var(--text-muted); }
+.num { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+/* Growth green, pulled toward the text colour so it keeps its contrast on light and dark */
+.num.grown { color: var(--pf-growth-text); }
+.num.wither { color: var(--text-muted); }
+.lbl { font-size: var(--pf-text-caption); color: var(--text-muted); }
 .island {
     position: relative;
-    border-radius: 16px;
+    border-radius: var(--pf-radius-l);
     overflow: hidden;
-    border: 1px solid var(--background-modifier-border);
+    border: 1px solid var(--pf-hairline);
 }
 .full .island { max-width: 560px; margin: 0 auto; width: 100%; }
 .empty-note {
@@ -182,46 +201,65 @@ function heat(count: number): number {
     right: 10px;
     bottom: 10px;
     padding: 6px 10px;
-    font-size: 0.74rem;
+    font-size: var(--pf-text-footnote);
     text-align: center;
-    border-radius: 10px;
+    border-radius: var(--pf-radius-m);
     color: #fff;
     background: rgba(20, 24, 22, 0.65);
 }
 .tree-card {
     display: flex;
-    gap: 10px;
+    gap: var(--pf-space-3);
     align-items: center;
-    padding: 8px 10px;
-    border-radius: 12px;
-    background: var(--background-secondary);
-    border: 1px solid var(--interactive-accent);
+    width: 100%;
+    height: auto;
+    padding: var(--pf-space-2) var(--pf-space-3);
+    border-radius: var(--pf-radius-l);
+    text-align: left;
+    font: inherit;
+    color: inherit;
+    background: var(--pf-surface-raised);
+    border: 1px solid var(--pf-hairline);
+    box-shadow: none;
 }
 .tree-card.link { cursor: pointer; }
+.tree-card.link:hover { border-color: var(--background-modifier-border-hover, var(--pf-hairline)); }
 .tc-art { width: 48px; height: 48px; flex-shrink: 0; }
-.tc-art :global(svg), .r-art :global(svg) { width: 100%; height: 100%; }
-.tc-body { display: flex; flex-direction: column; gap: 1px; font-size: 0.75rem; min-width: 0; }
-.tc-body span { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-art :global(svg), .r-art :global(svg) { width: 100%; height: 100%; display: block; }
+.tc-body { display: flex; flex-direction: column; gap: 2px; font-size: var(--pf-text-footnote); min-width: 0; }
+.tc-body > span { display: flex; align-items: center; gap: var(--pf-space-1); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-meta { font-variant-numeric: tabular-nums; }
 .tc-body .note { color: var(--text-accent); }
-.list { display: flex; flex-direction: column; gap: 3px; max-height: 220px; overflow-y: auto; }
+.list { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto; }
 .row {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 3px 8px;
-    border-radius: 8px;
-    font-size: 0.74rem;
+    gap: var(--pf-space-2);
+    width: 100%;
+    height: auto;
+    min-height: 30px;
+    padding: 3px var(--pf-space-2);
+    border-radius: var(--pf-radius-s);
+    font-size: var(--pf-text-footnote);
+    text-align: left;
+    color: inherit;
+    background: transparent;
+    border: none;
+    box-shadow: none;
     cursor: pointer;
 }
+.row-line { display: flex; align-items: center; gap: var(--pf-space-1); }
+.open-note { flex: none; height: 26px; padding: 0 var(--pf-space-2); font-size: var(--pf-text-caption); }
 .row:hover, .row.active { background: var(--background-modifier-hover); }
+.row:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
 .row.withered { opacity: 0.6; }
 .r-art { width: 22px; height: 22px; flex-shrink: 0; }
-.r-time { color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.r-time { color: var(--pf-text-tertiary); font-variant-numeric: tabular-nums; }
 .r-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.r-dur { color: var(--text-muted); }
-.heat { padding: 8px 10px; border-radius: 12px; background: var(--background-secondary); }
-.heat-head { display: flex; justify-content: space-between; font-size: 0.74rem; font-weight: 700; margin-bottom: 6px; }
-.muted { color: var(--text-muted); font-weight: 400; }
+.r-dur { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.heat { padding: var(--pf-space-2) var(--pf-space-3) var(--pf-space-3); border-radius: var(--pf-radius-l); background: var(--pf-surface-raised); }
+.heat-head { display: flex; justify-content: space-between; font-size: var(--pf-text-footnote); font-weight: 600; margin-bottom: var(--pf-space-2); }
+.muted { color: var(--text-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 .heat-grid { display: grid; grid-template-columns: repeat(14, 1fr); gap: 3px; }
 .cell {
     aspect-ratio: 1;
@@ -233,9 +271,11 @@ function heat(count: number): number {
     cursor: pointer;
     background: var(--background-modifier-border);
 }
-.cell.h1 { background: #c5e1a5; }
-.cell.h2 { background: #9ccc65; }
-.cell.h3 { background: #689f38; }
-.cell.h4 { background: #33691e; }
-.cell.sel { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
+/* Four steps of the growth colour, so the strip follows the theme */
+.cell.h1 { background: color-mix(in srgb, var(--pf-growth) 30%, var(--background-modifier-border)); }
+.cell.h2 { background: color-mix(in srgb, var(--pf-growth) 55%, var(--background-modifier-border)); }
+.cell.h3 { background: color-mix(in srgb, var(--pf-growth) 80%, var(--background-modifier-border)); }
+.cell.h4 { background: var(--pf-growth); }
+.cell.sel { outline: 2px solid var(--text-normal); outline-offset: 1px; }
+.cell:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
 </style>

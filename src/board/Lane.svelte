@@ -4,7 +4,7 @@ import { flip } from 'svelte/animate'
 import { Menu } from 'obsidian'
 import type { BoardCard, BoardLane } from './BoardModel'
 import type { BoardCardMemory, BoardLaneRole } from '../types/forest'
-import type { BoardContext, FocusInfo } from './context'
+import { showMenu as openMenu, type BoardContext, type FocusInfo } from './context'
 import type { CardDragger, CardPlace, DragState } from './dnd'
 import Card from './Card.svelte'
 import CardEditor from './CardEditor.svelte'
@@ -71,7 +71,7 @@ function finishRename(save: boolean) {
     if (save) ctx.view.renameLane(lane.index, titleDraft)
 }
 
-function showMenu(e: MouseEvent) {
+function showMenu(e: MouseEvent | KeyboardEvent) {
     const view = ctx.view
     const menu = new Menu()
     for (const r of ['backlog', 'active', 'done'] as BoardLaneRole[]) {
@@ -101,7 +101,7 @@ function showMenu(e: MouseEvent) {
     if (lane.index < laneCount - 1)
         menu.addItem((i) => i.setTitle('Move right').setIcon('arrow-right').setSection('move').onClick(() => view.moveLane(lane.index, lane.index + 1)))
     menu.addItem((i) => i.setTitle('Delete lane').setIcon('trash-2').setSection('danger').onClick(() => view.deleteLane(lane.index)))
-    menu.showAtMouseEvent(e)
+    openMenu(menu, e)
 }
 
 function onTitleKey(e: KeyboardEvent) {
@@ -142,15 +142,20 @@ function onTitleKey(e: KeyboardEvent) {
                 <h3 class="title" title="Double-click to rename" on:dblclick={startRename}>{lane.title}</h3>
             {/if}
             <span class="count" class:full class:over title={limit ? `${count} of ${limit} cards — keep this lane within its limit` : `${count} cards`}>
-                {count}{#if limit}<span class="of">/{limit}</span>{/if}
+                {#if over}<Icon name="alert" size={10} />{/if}{count}{#if limit}<span class="of" aria-hidden="true">/{limit}</span><span class="pf-sr-only"> of {limit}{over ? ', over the limit' : full ? ', at the limit' : ''}</span>{/if}
             </span>
-            <button class="lane-btn" aria-label="Lane options" title="Lane options" on:click={showMenu}>
+            <button class="lane-btn" aria-label="Lane options" on:click={showMenu}>
                 <Icon name="more" size={15} />
             </button>
         </header>
         {#if limit}
-            <div class="wip" aria-hidden="true">
-                <div class="wip-fill" style="width:{Math.min(100, (count / limit) * 100)}%"></div>
+            <!-- One slot per card the lane may hold: how much room is left reads at a glance -->
+            <div class="wip" class:slots={limit <= 12} aria-hidden="true">
+                {#if limit <= 12}
+                    {#each Array(limit) as _, i}<span class="slot-pip" class:on={i < count}></span>{/each}
+                {:else}
+                    <div class="wip-fill" style="width:{Math.min(100, (count / limit) * 100)}%"></div>
+                {/if}
             </div>
         {/if}
 
@@ -236,13 +241,13 @@ function onTitleKey(e: KeyboardEvent) {
 }
 .role-icon {
     display: inline-flex;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
 }
 .active .role-icon {
     color: var(--interactive-accent);
 }
 .done .role-icon {
-    color: var(--color-green);
+    color: var(--pf-growth-text);
 }
 .title {
     flex: 1;
@@ -280,16 +285,18 @@ function onTitleKey(e: KeyboardEvent) {
     color: var(--text-muted);
     background: var(--background-modifier-hover);
 }
+.count :global(.pf-icon) {
+    margin-right: 3px;
+}
 .count .of {
     font-weight: 500;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
 }
 .count.full {
-    color: var(--interactive-accent);
-    background: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
+    color: var(--text-normal);
 }
 .count.over {
-    color: var(--color-orange);
+    color: var(--pf-warn-text);
     background: color-mix(in srgb, var(--color-orange) 16%, transparent);
 }
 .count.over .of {
@@ -306,7 +313,7 @@ function onTitleKey(e: KeyboardEvent) {
     border-radius: 7px;
     box-shadow: none;
     background: transparent;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
     cursor: pointer;
 }
 .lane-btn:hover {
@@ -314,17 +321,32 @@ function onTitleKey(e: KeyboardEvent) {
     color: var(--text-normal);
 }
 .wip {
-    height: 2px;
-    margin: -2px 12px 6px;
+    display: flex;
+    gap: 3px;
+    height: 3px;
+    margin: -2px 12px 8px;
     border-radius: 2px;
     background: var(--background-modifier-border);
     overflow: hidden;
 }
+.wip.slots {
+    background: none;
+}
+.slot-pip {
+    flex: 1;
+    border-radius: 2px;
+    background: var(--background-modifier-border);
+    transition: background-color var(--pf-dur-base) var(--pf-ease-out);
+}
+.slot-pip.on,
+.wip-fill {
+    background: var(--text-muted);
+}
 .wip-fill {
     height: 100%;
-    background: var(--interactive-accent);
-    transition: width 0.25s ease;
+    transition: width var(--pf-dur-base) var(--pf-ease-out);
 }
+.over .slot-pip,
 .over .wip-fill {
     background: var(--color-orange);
 }
@@ -361,7 +383,7 @@ function onTitleKey(e: KeyboardEvent) {
     font-size: 0.74rem;
     line-height: 1.4;
     text-align: center;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
 }
 .composer {
     padding: 0 8px 4px;
@@ -399,8 +421,7 @@ function onTitleKey(e: KeyboardEvent) {
     color: var(--text-normal);
 }
 .archive {
-    color: var(--text-faint);
-    font-size: 0.72rem;
+    flex: none;
 }
 
 /* Collapsed: a narrow strip with the title running down it */
@@ -435,7 +456,23 @@ function onTitleKey(e: KeyboardEvent) {
 .v-count {
     font-size: 0.7rem;
     font-weight: 700;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
+}
+
+/* Narrow board: the lane tab above already names the lane and counts its cards, so screen readers alone get them here */
+:global(.pf-board.narrow) .lane-head .title,
+:global(.pf-board.narrow) .lane-head .count {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+:global(.pf-board.narrow) .lane-btn {
+    margin-left: auto;
 }
 
 /* Touch screens */
@@ -443,12 +480,13 @@ function onTitleKey(e: KeyboardEvent) {
     padding: 11px 8px 9px 12px;
 }
 :global(body.is-mobile) .lane-btn {
-    width: 32px;
-    height: 32px;
+    width: 44px;
+    height: 44px;
+    margin: -8px -4px -8px 0;
 }
 :global(body.is-mobile) .add,
 :global(body.is-mobile) .archive {
-    height: 36px;
+    height: 44px;
     font-size: 0.84rem;
 }
 :global(body.is-mobile) .pf-lane-body {

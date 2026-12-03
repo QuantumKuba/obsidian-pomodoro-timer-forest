@@ -115,7 +115,7 @@ $: clash = !!draft.start && !!draft.due && draft.due < draft.start
 <div class="editor">
     <section class="block">
         <div class="block-head">
-            <span class="block-title">🍅 Pomodoros</span>
+            <span class="block-title"><Icon name="clock" size={12} /> Pomodoros</span>
             <span class="pill" class:done={draft.expected > 0 && left === 0} class:empty={draft.expected === 0 && draft.actual === 0}>
                 {status}
             </span>
@@ -188,7 +188,6 @@ $: clash = !!draft.start && !!draft.due && draft.due < draft.start
                     class="clear"
                     class:hidden={!draft[d.field]}
                     aria-label="Remove the {d.label.toLowerCase()}"
-                    title="Remove"
                     tabindex={draft[d.field] ? 0 : -1}
                     on:click={() => setDate(d.field, '')}
                 >
@@ -228,10 +227,10 @@ $: clash = !!draft.start && !!draft.due && draft.due < draft.start
     gap: 10px;
     margin: 2px 10px 10px 34px;
     padding: 10px 12px 12px;
-    border-radius: 10px;
-    background: var(--background-secondary);
-    border: 1px solid var(--background-modifier-border);
-    animation: te-in 0.16s ease-out;
+    border-radius: var(--pf-radius-m);
+    background: var(--pf-surface-raised);
+    border: 1px solid var(--pf-hairline);
+    animation: te-in var(--pf-dur-base) var(--pf-ease-out);
     cursor: default;
 }
 @keyframes te-in {
@@ -258,32 +257,31 @@ $: clash = !!draft.start && !!draft.due && draft.due < draft.start
 .block-title {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.02em;
+    gap: 6px;
+    font-size: var(--pf-text-footnote);
+    font-weight: 600;
     color: var(--text-muted);
 }
 .pill {
     padding: 1px 8px;
-    border-radius: 99px;
-    font-size: 0.68rem;
+    border-radius: var(--pf-radius-pill);
+    font-size: var(--pf-text-caption);
     font-weight: 700;
-    color: var(--color-red);
-    background: color-mix(in srgb, var(--color-red) 14%, transparent);
+    color: var(--text-muted);
+    background: var(--background-modifier-hover);
     font-variant-numeric: tabular-nums;
 }
 .pill.done {
-    color: var(--color-green);
+    color: var(--pf-growth-text);
     background: color-mix(in srgb, var(--color-green) 16%, transparent);
 }
 .pill.empty {
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
     background: var(--background-modifier-hover);
 }
 .rel {
-    font-size: 0.68rem;
-    color: var(--text-faint);
+    font-size: var(--pf-text-caption);
+    color: var(--pf-text-tertiary);
 }
 
 .steppers {
@@ -297,10 +295,9 @@ $: clash = !!draft.start && !!draft.due && draft.due < draft.start
     gap: 3px;
 }
 .stepper-label {
-    font-size: 0.66rem;
-    color: var(--text-faint);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+    font-size: var(--pf-text-caption);
+    color: var(--pf-text-tertiary);
+    font-weight: 500;
 }
 .stepper-ctl {
     display: flex;
@@ -308,7 +305,7 @@ $: clash = !!draft.start && !!draft.due && draft.due < draft.start
     justify-content: space-between;
     height: 32px;
     padding: 0 3px;
-    border-radius: 99px;
+    border-radius: var(--pf-radius-pill);
     background: var(--background-primary);
     border: 1px solid var(--background-modifier-border);
 }
@@ -358,19 +355,19 @@ $: clash = !!draft.start && !!draft.due && draft.due < draft.start
 }
 .quick-label {
     flex-basis: 100%;
-    font-size: 0.68rem;
-    color: var(--text-faint);
+    font-size: var(--pf-text-caption);
+    color: var(--pf-text-tertiary);
 }
 .chip {
     height: auto;
     min-width: 28px;
     padding: 3px 9px;
     border: 1px solid var(--background-modifier-border);
-    border-radius: 99px;
+    border-radius: var(--pf-radius-pill);
     box-shadow: none;
     background: var(--background-primary);
     color: var(--text-muted);
-    font-size: 0.72rem;
+    font-size: var(--pf-text-footnote);
     line-height: 1.2;
     cursor: pointer;
     transition: background-color 0.12s, border-color 0.12s, color 0.12s;
@@ -410,7 +407,7 @@ $: clash = !!draft.start && !!draft.due && draft.due < draft.start
     border-radius: 50%;
     box-shadow: none;
     background: transparent;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
     cursor: pointer;
 }
 .clear:hover {
@@ -425,12 +422,12 @@ $: clash = !!draft.start && !!draft.due && draft.due < draft.start
 .hint,
 .warn {
     margin: 0;
-    font-size: 0.68rem;
+    font-size: var(--pf-text-caption);
     line-height: 1.35;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
 }
 .warn {
-    color: var(--color-red);
+    color: var(--pf-danger-text);
 }
 
 .actions {
@@ -451,11 +448,27 @@ $: clash = !!draft.start && !!draft.due && draft.due < draft.start
     box-shadow: none;
     background: var(--background-primary);
     color: var(--text-normal);
-    font-size: 0.74rem;
+    font-size: var(--pf-text-footnote);
     cursor: pointer;
 }
 .action:hover {
     border-color: var(--interactive-accent);
+}
+/* Touch screens: 44 pt steppers and roomier chips */
+:global(body.is-mobile) .stepper-ctl { height: 44px; }
+:global(body.is-mobile) .step,
+:global(body.is-mobile) .clear { width: 38px; height: 38px; }
+:global(body.is-mobile) .chip { min-height: 32px; padding: 6px 12px; }
+:global(body.is-mobile) .date { height: 40px; }
+:global(body.is-mobile) .action { min-height: 36px; }
+@media (prefers-reduced-motion: reduce) {
+    .editor { animation-name: te-fade; }
+    .step:active:not(:disabled) { transform: none; }
+}
+@keyframes te-fade {
+    from {
+        opacity: 0;
+    }
 }
 .action.primary {
     background: color-mix(in srgb, var(--interactive-accent) 16%, var(--background-primary));

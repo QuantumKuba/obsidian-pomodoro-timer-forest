@@ -38,6 +38,43 @@ async function placeFromMarket(e: CustomEvent<string>) {
     village?.startPlacing(e.detail)
 }
 
+const uid = Math.random().toString(36).slice(2, 7)
+const TABS: { id: Tab; label: string }[] = [
+    { id: 'village', label: 'Village' },
+    { id: 'grove', label: 'Grove' },
+    { id: 'isles', label: 'Isles' },
+    { id: 'market', label: 'Market' },
+    { id: 'journey', label: 'Journey' },
+]
+
+/** What a tab has waiting: a number to act on, or just a dot. `alert` marks something ready to collect. */
+// Reactive, so the badges update when what they read changes
+$: badge = (id: Tab): { count?: number; alert?: boolean; note: string } | null => {
+    if (id === 'village') {
+        if (ripeCrops) return { count: ripeCrops, alert: true, note: `${ripeCrops} crop${ripeCrops === 1 ? '' : 's'} ready to harvest` }
+        if (finds) return { count: finds, alert: true, note: `${finds} find${finds === 1 ? '' : 's'} to pick up` }
+        if (toPlace) return { count: toPlace, note: `${toPlace} to place` }
+    }
+    if (id === 'isles' && horizon && !horizon.focus) return { note: 'an island is waiting to be charted' }
+    if (id === 'market' && affordable) return { note: 'something new is affordable' }
+    if (id === 'journey') {
+        if (chestReady) return { note: 'the daily chest is ready' }
+        if (questsLeft) return { count: questsLeft, note: `${questsLeft} quest${questsLeft === 1 ? '' : 's'} left today` }
+    }
+    return null
+}
+
+/** Arrow keys, Home and End move between tabs (WAI-ARIA tabs pattern). */
+function onTabKey(e: KeyboardEvent) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return
+    const i = TABS.findIndex((t) => t.id === activeTab)
+    const next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : null
+    if (next === null) return
+    e.preventDefault()
+    activeTab = TABS[(next + TABS.length) % TABS.length].id
+    tick().then(() => document.getElementById(`pf-tab-${uid}-${activeTab}`)?.focus())
+}
+
 function greeting(): string {
     const h = new Date().getHours()
     return h < 5 ? 'Burning the midnight oil' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
@@ -58,23 +95,26 @@ function greeting(): string {
         <HudBar />
     {/if}
 
-    <div class="tabs" role="tablist">
-        <button role="tab" aria-selected={activeTab === 'village'} class:active={activeTab === 'village'} on:click={() => (activeTab = 'village')}>
-            <span class="ico">🏡</span>Village{#if ripeCrops}<span class="badge gold" title="Crops are ready to harvest">🧺</span>{:else if finds}<span class="badge gold" title="Finds are waiting to be picked up">✨</span>{:else if toPlace}<span class="badge">{toPlace}</span>{/if}
-        </button>
-        <button role="tab" aria-selected={activeTab === 'grove'} class:active={activeTab === 'grove'} on:click={() => (activeTab = 'grove')}><span class="ico">🌲</span>Grove</button>
-        <button role="tab" aria-selected={activeTab === 'isles'} class:active={activeTab === 'isles'} on:click={() => (activeTab = 'isles')}>
-            <span class="ico">🧭</span>Isles{#if horizon && !horizon.focus}<span class="badge gold" title="An island is waiting to be charted">?</span>{/if}
-        </button>
-        <button role="tab" aria-selected={activeTab === 'market'} class:active={activeTab === 'market'} on:click={() => (activeTab = 'market')}>
-            <span class="ico">🛒</span>Market{#if affordable}<span class="dot" title="Something new is affordable"></span>{/if}
-        </button>
-        <button role="tab" aria-selected={activeTab === 'journey'} class:active={activeTab === 'journey'} on:click={() => (activeTab = 'journey')}>
-            <span class="ico">📯</span>Journey{#if chestReady}<span class="badge gold">!</span>{:else if questsLeft}<span class="badge soft">{questsLeft}</span>{/if}
-        </button>
+    <!-- Text-only, like a segmented control: five pictures plus five words do not fit a side panel -->
+    <!-- Focus lives on the tabs (roving tabindex); the list only listens for arrow keys they bubble up -->
+    <!-- svelte-ignore a11y-interactive-supports-focus -->
+    <div class="tabs" role="tablist" aria-label="Village" on:keydown={onTabKey}>
+        {#each TABS as t (t.id)}
+            {@const b = badge(t.id)}
+            <button
+                role="tab"
+                id="pf-tab-{uid}-{t.id}"
+                aria-selected={activeTab === t.id}
+                aria-controls="pf-panel-{uid}"
+                tabindex={activeTab === t.id ? 0 : -1}
+                class:active={activeTab === t.id}
+                on:click={() => (activeTab = t.id)}>
+                {t.label}{#if b?.count}<span class="badge" class:alert={b.alert} aria-hidden="true">{b.count}</span>{:else if b}<span class="dot" aria-hidden="true"></span>{/if}{#if b}<span class="pf-sr-only">, {b.note}</span>{/if}
+            </button>
+        {/each}
     </div>
 
-    <div class="content">
+    <div class="content" role="tabpanel" id="pf-panel-{uid}" aria-labelledby="pf-tab-{uid}-{activeTab}">
         {#if activeTab === 'village'}
             <VillageTab bind:this={village} {full} on:market={() => (activeTab = 'market')} on:isles={() => (activeTab = 'isles')} />
         {:else if activeTab === 'grove'}
@@ -94,9 +134,9 @@ function greeting(): string {
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--pf-space-3);
     width: 100%;
-    padding: 4px 2px 16px;
+    padding: var(--pf-space-1) 2px var(--pf-space-4);
     font-size: 0.9rem;
     color: var(--text-normal);
 }
@@ -104,70 +144,78 @@ function greeting(): string {
     max-width: 1180px;
     margin: 0 auto;
     padding: 18px 22px 40px;
-    gap: 14px;
+    gap: var(--pf-space-4);
 }
 .page-head h2 {
     margin: 0;
     font-size: 1.35rem;
+    letter-spacing: -0.01em;
 }
 .page-head p {
     margin: 2px 0 0;
     color: var(--text-muted);
-    font-size: 0.82rem;
+    font-size: var(--pf-text-sub);
+    font-variant-numeric: tabular-nums;
 }
 .tabs {
     display: flex;
-    gap: 3px;
-    padding: 3px;
-    border-radius: 12px;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--pf-radius-m);
     background: var(--background-secondary-alt, var(--background-secondary));
 }
 .tabs button {
     position: relative;
-    flex: 1;
+    /* Sized by their words, so "Journey 2" never crowds "Isles" */
+    flex: 1 1 auto;
+    min-height: 30px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 4px;
-    padding: 6px 4px;
-    font-size: 0.76rem;
+    gap: var(--pf-space-1);
+    padding: var(--pf-space-1) 6px;
+    font-size: var(--pf-text-footnote);
+    font-weight: 500;
     white-space: nowrap;
     border: none;
     box-shadow: none;
     background: transparent;
     color: var(--text-muted);
-    border-radius: 9px;
+    border-radius: calc(var(--pf-radius-m) - 2px);
     cursor: pointer;
+    transition: color var(--pf-dur-fast) var(--pf-ease-out), background-color var(--pf-dur-fast) var(--pf-ease-out);
 }
-/* Five tabs do not fit a narrow side panel with their pictures: there the words are enough */
-.pf-forest:not(.full) .ico { display: none; }
+/* A phone needs a taller target */
+:global(.is-mobile) .tabs button { min-height: 44px; }
 .tabs button:hover { color: var(--text-normal); }
+.tabs button:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
 .tabs button.active {
     color: var(--text-normal);
-    font-weight: 700;
+    font-weight: 600;
     background: var(--background-primary);
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 0.5px var(--pf-hairline);
 }
 .badge {
     min-width: 16px;
     height: 16px;
-    padding: 0 4px;
+    padding: 0 var(--pf-space-1);
     display: inline-grid;
     place-items: center;
-    border-radius: 99px;
-    font-size: 0.62rem;
-    font-weight: 800;
-    color: #fff;
-    background: #43a047;
+    border-radius: var(--pf-radius-pill);
+    font-size: var(--pf-text-caption);
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+    background: var(--background-modifier-border);
 }
-.badge.soft { background: var(--background-modifier-border); color: var(--text-muted); }
-.badge.gold { background: #ffb300; color: #4a2d00; animation: pf-badge 1.2s ease-in-out infinite; }
+/* Ready to collect: the accent, the one colour that says "act here" */
+.badge.alert { color: var(--text-on-accent); background: var(--interactive-accent); }
 .dot {
-    width: 7px;
-    height: 7px;
+    flex: none;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
-    background: #ffb300;
-    box-shadow: 0 0 6px #ffb300;
+    background: var(--interactive-accent);
 }
-@keyframes pf-badge { 50% { transform: scale(1.2); } }
 </style>

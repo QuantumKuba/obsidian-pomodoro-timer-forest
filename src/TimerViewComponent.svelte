@@ -13,8 +13,10 @@ import { FLORA_SPECIES, getSpecies } from './assets/floraCatalog'
 import { SPECIES_SVGS, growthSvg } from './assets/floraAssets'
 import type { AmbientSoundType } from './services/SoundManager'
 import { onMount, onDestroy } from 'svelte'
-import { slide } from 'svelte/transition'
+import { slide, fade } from 'svelte/transition'
+import { cubicOut } from 'svelte/easing'
 import { EARLY_HARVEST_RATE } from './services/Progression'
+import Icon from './tasks/Icon.svelte'
 
 export let timer: Timer
 export let tasks: Tasks
@@ -73,7 +75,7 @@ $: timeDisplay = isHyperfocus ? $timer.elapsedHuman : $timer.remained.human
 
 // The island this session is building toward, when its task or note belongs to one
 $: toward = plant && !isBreak ? pluginInstance?.forestEngine?.sessionIslands?.()[0] : undefined
-$: towardText = toward ? `${toward.reachedOn ? '🏝️' : '🪵'} ${islandName(toward)}` : ''
+$: towardText = toward ? `${toward.reachedOn ? 'on' : 'toward'} ${islandName(toward)}` : ''
 
 // Two short lines (title + hint) instead of one long one: the caption sits
 // near the bottom of the round dial, where there is little horizontal room.
@@ -83,7 +85,7 @@ $: [stageTitle, stageHint] =
         : isHyperfocus
           ? [species.name, [`${stage} · ${wallClock}`, towardText].filter(Boolean).join(' · ')]
           : stage === 'idle'
-            ? [species.name, 'tap to change']
+            ? [species.name, 'choose a seed']
             : [{ seed: 'Seed planted', sprout: 'Sprouting', sapling: 'Sapling', mature: 'Almost grown', withered: '' }[stage] ?? '', towardText]
 
 $: stageLabel = stageHint ? `${stageTitle} · ${stageHint}` : stageTitle
@@ -193,6 +195,18 @@ function pickSpecies(id: string) {
     showSpeciesPicker = false
 }
 
+// Reduce Motion: banners fade in place instead of sliding open
+const calm = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const reveal = (node: Element) => (calm ? fade(node, { duration: 150 }) : slide(node, { duration: 200, easing: cubicOut }))
+
+const AMBIENT: { value: AmbientSoundType; label: string; icon: 'volume-x' | 'cloud-rain' | 'waves' | 'wind' }[] = [
+    { value: 'none', label: 'Silence', icon: 'volume-x' },
+    { value: 'rain', label: 'Rain', icon: 'cloud-rain' },
+    { value: 'forest_stream', label: 'Stream', icon: 'waves' },
+    { value: 'breeze', label: 'Breeze', icon: 'wind' },
+]
+$: ambient = AMBIENT.find((a) => a.value === ($gamificationStore.ambientSound || 'none')) ?? AMBIENT[0]
+
 function onAmbient(e: Event) {
     engine?.setAmbientSound((e.currentTarget as HTMLSelectElement).value as AmbientSoundType, $gamificationStore.ambientVolume || 0.3)
 }
@@ -235,9 +249,10 @@ function onAmbient(e: Event) {
             </svg>
 
             <div class="face">
-                <button class="mode-chip" on:click={() => timer.toggleMode()} title={isHyperfocus ? 'Hyperfocus active · tap to land' : 'Switch between focus and break'}>
+                <button class="mode-chip" on:click={() => timer.toggleMode()} title={isHyperfocus ? 'Hyperfocus active · select to land' : 'Switch between focus and break'}>
                     {#if $timer.running}<span class="breath"></span>{/if}
-                    {isBreak ? 'Break' : isHyperfocus ? '🌊 Hyperfocus' : 'Focus'}
+                    {#if isHyperfocus}<Icon name="waves" size={12} />{/if}
+                    {isBreak ? 'Break' : isHyperfocus ? 'Hyperfocus' : 'Focus'}
                 </button>
 
                 <!-- svelte-ignore a11y-no-noninteractive-tabindex -->
@@ -249,7 +264,7 @@ function onAmbient(e: Event) {
                     aria-label={!$timer.inSession && !isBreak ? 'Choose what to grow' : undefined}
                     on:click={togglePicker}
                     on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), togglePicker())}
-                    title={$timer.inSession ? stageLabel : 'Choose what to grow'}>
+                    title={$timer.inSession ? stageLabel : undefined}>
                     <div class="soil"></div>
                     {#key stage}
                         <div class="plant pf-scene stage-{stage}" class:idle={stage === 'idle'} style="transform: scale({plantScale})">
@@ -269,7 +284,7 @@ function onAmbient(e: Event) {
                 <div class="picker">
                     <div class="picker-head">
                         <span>What will you grow?</span>
-                        <button class="x" aria-label="Close" on:click={() => (showSpeciesPicker = false)}>✕</button>
+                        <button class="x" aria-label="Close" on:click={() => (showSpeciesPicker = false)}><Icon name="x" size={14} /></button>
                     </div>
                     <div class="picker-grid">
                         {#each FLORA_SPECIES.filter((s) => $gamificationStore.unlockedSpecies.includes(s.id)) as sp (sp.id)}
@@ -279,96 +294,98 @@ function onAmbient(e: Event) {
                             </button>
                         {/each}
                     </div>
-                    <button class="more" on:click={() => { showSpeciesPicker = false; openForest('market') }}>🌱 More seeds in the market →</button>
+                    <button class="more" on:click={() => { showSpeciesPicker = false; openForest('market') }}>More seeds in the market <Icon name="arrow-right" size={12} /></button>
                 </div>
             {/if}
         </div>
 
         {#if confirmAbandon}
-            <div class="abandon">
-                <span>Give up now? This tree will wither.</span>
-                <div>
-                    <button class="keep" on:click={() => (confirmAbandon = false)}>Keep growing</button>
-                    <button class="give-up" on:click={onReset}>Give up</button>
+            <div class="note" style="--tone: var(--color-red)" transition:reveal role="alert">
+                <div class="note-head"><Icon name="alert" size={14} /><span class="note-title">Give up now? This tree will wither.</span></div>
+                <div class="note-actions">
+                    <button class="primary" on:click={() => (confirmAbandon = false)}>Keep growing</button>
+                    <button class="destructive" on:click={onReset}>Give up</button>
                 </div>
             </div>
         {/if}
 
         {#if $timer.extendOffered}
-            <div class="extend-banner" transition:slide={{ duration: 200 }} role="status">
-                <div class="ci-head">
-                    <span class="ci-title">🌊 In the flow?</span>
-                </div>
+            <div class="note" style="--tone: var(--color-cyan, #00b4d8)" transition:reveal role="status">
+                <div class="note-head"><Icon name="waves" size={14} /><span class="note-title">In the flow?</span></div>
                 <p>Ride the wave into open-ended hyperfocus, or rest and take your break.</p>
-                <div class="ci-actions">
-                    <button class="ci-main" on:click={() => timer.extendIntoHyperfocus()}>🌊 Keep going</button>
-                    <button on:click={() => timer.finishHeldSession()}>Take break 🥤</button>
+                <div class="note-actions">
+                    <button class="primary" on:click={() => timer.extendIntoHyperfocus()}>Keep going</button>
+                    <button on:click={() => timer.finishHeldSession()}>Take a break</button>
                 </div>
             </div>
         {/if}
 
         {#if $timer.checkInPending}
-            <div class="check-in-banner" transition:slide={{ duration: 200 }} role="alert">
-                <div class="ci-head">
-                    <span class="ci-title">🌱 Body check-in ({wallClock})</span>
-                    <button class="x" on:click={() => timer.dismissCheckIn()} aria-label="Dismiss">✕</button>
+            <div class="note" style="--tone: var(--color-blue, #3b8df0)" transition:reveal role="alert">
+                <div class="note-head">
+                    <Icon name="droplet" size={14} />
+                    <span class="note-title">Body check-in <span class="note-time">{wallClock}</span></span>
+                    <button class="x" on:click={() => timer.dismissCheckIn()} aria-label="Dismiss"><Icon name="x" size={14} /></button>
                 </div>
                 <p>Sip some water, unclench your shoulders, take a deep breath.</p>
-                <div class="ci-actions">
-                    <button class="ci-main" on:click={() => timer.ackCheckIn()}>👍 Took a sip / stretched</button>
-                    <button on:click={() => timer.snoozeCheckIn(10)}>Snooze 10m</button>
+                <div class="note-actions">
+                    <button class="primary" on:click={() => timer.ackCheckIn()}>Done</button>
+                    <button on:click={() => timer.snoozeCheckIn(10)} aria-label="Remind me in 10 minutes">In 10 min</button>
                 </div>
             </div>
         {/if}
 
         {#if showLandingPrompt}
-            <div class="landing-banner" transition:slide={{ duration: 200 }} role="dialog">
-                <div class="ci-head">
-                    <span class="ci-title">🌾 Land Hyperfocus</span>
-                    <button class="x" on:click={skipLand} aria-label="Skip">✕</button>
+            <div class="note" style="--tone: var(--pf-growth, var(--color-green))" transition:reveal role="dialog" aria-labelledby="pf-land-title">
+                <div class="note-head">
+                    <Icon name="sprout" size={14} />
+                    <span class="note-title" id="pf-land-title">Land hyperfocus</span>
+                    <button class="x" on:click={skipLand} aria-label="Skip"><Icon name="x" size={14} /></button>
                 </div>
                 <p>Where are you leaving off? Leave a breadcrumb note for your future self.</p>
                 <input
                     type="text"
                     class="breadcrumb-input"
                     bind:value={breadcrumbInput}
-                    placeholder="e.g. Next step: write test for foo..."
+                    aria-label="Breadcrumb note"
+                    placeholder="e.g. Next step: write test for foo…"
                     on:keydown={(e) => { if (e.key === 'Enter') confirmLand() }} />
-                <div class="ci-actions">
-                    <button class="ci-main" on:click={confirmLand}>Land & harvest</button>
+                <div class="note-actions">
+                    <button class="primary" on:click={confirmLand}>Land & harvest</button>
                     <button on:click={skipLand}>Skip note</button>
                 </div>
             </div>
         {/if}
 
         {#if showTaskDone}
-            <div class="task-done" transition:slide={{ duration: 200 }} role="status">
-                <div class="td-head">
-                    <span class="td-title">✅ Task done with {spare} to spare</span>
-                    <button class="x" on:click={keepGoing} aria-label="Keep focusing" title="Keep focusing">✕</button>
+            <div class="note" style="--tone: var(--pf-growth, var(--color-green))" transition:reveal role="status">
+                <div class="note-head">
+                    <Icon name="check-circle" size={14} />
+                    <span class="note-title">Task done with <span class="note-time">{spare}</span> to spare</span>
+                    <button class="x" on:click={keepGoing} aria-label="Keep focusing"><Icon name="x" size={14} /></button>
                 </div>
                 {#if doneStep?.parentReady && doneStep.parent}
-                    <p class="td-step">🌳 That was the last step of <strong>{doneStep.parent.description}</strong>.</p>
+                    <p class="note-step">That was the last step of <strong>{doneStep.parent.description}</strong>.</p>
                 {:else if doneStep?.next && doneStep.parent}
-                    <p class="td-step">{doneStep.parent.subtasks?.done ?? 0}/{doneStep.parent.subtasks?.total ?? 0} steps of <strong>{doneStep.parent.description}</strong> done.</p>
+                    <p class="note-step">{doneStep.parent.subtasks?.done ?? 0}/{doneStep.parent.subtasks?.total ?? 0} steps of <strong>{doneStep.parent.description}</strong> done.</p>
                 {/if}
                 {#if harvestReady}
                     <p>Harvest a young tree now for your {focusedMin} focused minutes at {earlyPct} of the usual rewards, or keep going{doneStep?.next ? ' with the next step' : follow ? ` with ${follow.description}` : ''} for the full tree and its sapling.</p>
-                    <div class="td-actions">
-                        <button class="td-main" on:click={() => timer.harvestEarly()}>🌿 Harvest early</button>
+                    <div class="note-actions">
+                        <button class="primary" on:click={() => timer.harvestEarly()}>Harvest early</button>
                         {#if follow}
-                            <button class="td-next" on:click={moveOn} title={followText}>{followText}</button>
+                            <button class="next" on:click={moveOn} title={followText}>{followText}</button>
                         {:else}
                             <button on:click={keepGoing}>Keep going</button>
                         {/if}
                     </div>
                 {:else}
                     <p>Early harvest opens in {readyIn}. {doneStep?.next ? 'Move on to the next step' : follow ? `Go back to ${follow.description}` : 'Pick your next task'} and keep this tree growing, or end the session now. It won't wither.</p>
-                    <div class="td-actions">
+                    <div class="note-actions">
                         {#if follow}
-                            <button class="td-main td-next" on:click={moveOn} title={followText}>{followText}</button>
+                            <button class="primary next" on:click={moveOn} title={followText}>{followText}</button>
                         {:else}
-                            <button class="td-main" on:click={pickNextTask}>Pick next task</button>
+                            <button class="primary" on:click={pickNextTask}>Pick next task</button>
                         {/if}
                         <button on:click={() => timer.harvestEarly()}>End session</button>
                     </div>
@@ -377,43 +394,43 @@ function onAmbient(e: Event) {
         {/if}
 
         <div class="btn-group">
-            <button on:click={() => toggleExtra('tasks')} class="control {extra === 'tasks' ? 'active-icon' : ''}" title="Tasks" aria-label="Tasks" aria-pressed={extra === 'tasks'}>
+            <button on:click={() => toggleExtra('tasks')} class="control {extra === 'tasks' ? 'active-icon' : ''}" aria-label="Tasks" aria-pressed={extra === 'tasks'}>
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="6" height="6" rx="1" /><path d="m3 17 2 2 4-4" /><path d="M13 6h8" /><path d="M13 12h8" /><path d="M13 18h8" /></svg>
             </button>
-            <button on:click={onReset} class="control" title={resetLabel} aria-label={resetLabel}>
+            <button on:click={onReset} class="control" aria-label={resetLabel}>
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg>
             </button>
-            <button on:click={onMainButton} class="control main-action-btn" title={$timer.running ? 'Pause' : 'Start'} aria-label={$timer.running ? 'Pause' : 'Start'}>
+            <button on:click={onMainButton} class="control main-action-btn" aria-label={$timer.running ? 'Pause' : 'Start'}>
                 {#if $timer.running}
                     <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect width="4" height="16" x="6" y="4" rx="1" /><rect width="4" height="16" x="14" y="4" rx="1" /></svg>
                 {:else}
                     <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z" /></svg>
                 {/if}
             </button>
-            <button on:click={() => toggleExtra('forest')} class="control {extra === 'forest' ? 'active-icon' : ''}" title="Village & forest" aria-label="Village & forest" aria-pressed={extra === 'forest'}>
+            <button on:click={() => toggleExtra('forest')} class="control {extra === 'forest' ? 'active-icon' : ''}" aria-label="Village & forest" aria-pressed={extra === 'forest'}>
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 10v.2A3 3 0 0 1 8.9 16H5a3 3 0 0 1-1-5.8V10a3 3 0 0 1 6 0Z" /><path d="M7 16v6" /><path d="M13 19v3" /><path d="M12 19h8.3a1 1 0 0 0 .7-1.7L18 14h.3a1 1 0 0 0 .7-1.7L16 9h.2a1 1 0 0 0 .8-1.7L13 3l-1.4 1.5" /></svg>
             </button>
-            <button on:click={() => toggleExtra('settings')} class="control {extra === 'settings' ? 'active-icon' : ''}" title="Timer settings" aria-label="Timer settings" aria-pressed={extra === 'settings'}>
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-9" /><path d="M14 17H5" /><circle cx="17" cy="17" r="3" /><circle cx="7" cy="7" r="3" /></svg>
+            <button on:click={() => toggleExtra('settings')} class="control {extra === 'settings' ? 'active-icon' : ''}" aria-label="Timer settings" aria-pressed={extra === 'settings'}>
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></svg>
             </button>
         </div>
 
         <div class="today">
-            <button class="goal" on:click={() => openForest('grove')} title="{doneToday} of {goal} trees today">
+            <button class="goal" on:click={() => openForest('grove')} aria-label="{doneToday} of {goal} trees today">
                 {#each Array(Math.max(goal, doneToday)) as _, i}
                     <span class="seedling {i < doneToday ? 'done' : ''} {i >= goal ? 'extra' : ''}"></span>
                 {/each}
-                <span class="goal-text">{doneToday}/{goal}</span>
+                <span class="goal-text">{doneToday}/{goal} <span class="unit">trees</span></span>
             </button>
-            <button class="quests-chip" on:click={() => openForest('journey')} title="Today's quests">
-                📯 {questsDone}/{$questBoard?.quests.length ?? 3}
+            <button class="quests-chip" on:click={() => openForest('journey')} aria-label="{questsDone} of {$questBoard?.quests.length ?? 3} quests done today">
+                <Icon name="flag" size={12} /><span class="goal-text">{questsDone}/{$questBoard?.quests.length ?? 3} <span class="unit">quests</span></span>
             </button>
-            <select class="ambient" value={$gamificationStore.ambientSound || 'none'} on:change={onAmbient} title="Ambient sound while focusing" aria-label="Ambient sound while focusing">
-                <option value="none">🔇</option>
-                <option value="rain">🌧️</option>
-                <option value="forest_stream">🏞️</option>
-                <option value="breeze">🍃</option>
-            </select>
+            <label class="ambient">
+                <Icon name={ambient.icon} size={13} />
+                <select value={ambient.value} on:change={onAmbient} aria-label="Ambient sound while focusing">
+                    {#each AMBIENT as a (a.value)}<option value={a.value}>{a.label}</option>{/each}
+                </select>
+            </label>
         </div>
     </div>
 
@@ -509,20 +526,26 @@ function onAmbient(e: Event) {
     background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--ring) 14%, transparent), transparent 70%);
 }
 .mode-chip {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 5px;
     height: auto;
     padding: 2px 10px;
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.01em;
-    border-radius: 99px;
+    font-size: var(--pf-text-footnote);
+    font-weight: 600;
+    border-radius: var(--pf-radius-pill);
     border: none;
     box-shadow: none;
     background: color-mix(in srgb, var(--ring) 18%, transparent);
     color: var(--text-normal);
     cursor: pointer;
+}
+.mode-chip::after {
+    /* A taller invisible hit area: the chip stays small, the tap target doesn't */
+    content: '';
+    position: absolute;
+    inset: -12px 0;
 }
 .plant-bed {
     position: relative;
@@ -564,10 +587,10 @@ function onAmbient(e: Event) {
     border: none;
     box-shadow: none;
     background: none;
-    font-size: 1.55rem;
-    font-weight: 800;
+    font-size: 1.6rem;
+    font-weight: 700;
     font-variant-numeric: tabular-nums;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.01em;
     color: var(--pomodoro-timer-text-color);
     cursor: pointer;
 }
@@ -585,15 +608,15 @@ function onAmbient(e: Event) {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    font-size: var(--pf-text-caption);
 }
 .stage-title {
-    font-size: 0.68rem;
     font-weight: 600;
     color: var(--text-muted);
 }
 .stage-hint {
-    font-size: 0.625rem;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
+    font-variant-numeric: tabular-nums;
 }
 
 /* Seed picker */
@@ -603,20 +626,37 @@ function onAmbient(e: Event) {
     left: -24px;
     right: -24px;
     z-index: 20;
-    padding: 10px;
-    border-radius: 14px;
+    padding: var(--pf-space-3);
+    border-radius: var(--pf-radius-l);
     background: var(--background-primary);
-    border: 1px solid var(--interactive-accent);
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35);
+    border: 1px solid var(--pf-hairline);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.3);
 }
 .picker-head {
     display: flex;
+    align-items: center;
     justify-content: space-between;
-    font-size: 0.78rem;
-    font-weight: 700;
-    margin-bottom: 8px;
+    font-size: var(--pf-text-sub);
+    font-weight: 600;
+    margin-bottom: var(--pf-space-2);
 }
-.x { height: auto; padding: 0 6px; background: none; border: none; box-shadow: none; cursor: pointer; color: var(--text-muted); }
+.x {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    margin: -4px -4px -4px auto;
+    padding: 0;
+    background: none;
+    border: none;
+    box-shadow: none;
+    border-radius: var(--pf-radius-s);
+    cursor: pointer;
+    color: var(--pf-text-tertiary);
+}
+.x:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
 .picker-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
@@ -628,106 +668,91 @@ function onAmbient(e: Event) {
     display: flex;
     flex-direction: column;
     align-items: center;
+    gap: 2px;
     height: auto;
-    padding: 5px 2px;
-    border-radius: 10px;
-    background: var(--background-secondary);
-    border: 1px solid var(--background-modifier-border);
+    padding: 6px 2px;
+    border-radius: var(--pf-radius-m);
+    background: var(--pf-surface-raised);
+    border: 1px solid var(--pf-hairline);
+    box-shadow: none;
     cursor: pointer;
 }
+.pick:hover { border-color: var(--background-modifier-border-hover, var(--pf-hairline)); }
 .pick.active { border-color: var(--interactive-accent); box-shadow: 0 0 0 1px var(--interactive-accent); }
 .pick-art { width: 36px; height: 36px; }
 .pick-art :global(svg) { width: 100%; height: 100%; }
-.pick-name { font-size: 0.625rem; color: var(--text-muted); text-align: center; line-height: 1.1; }
-.more { width: 100%; margin-top: 8px; font-size: 0.72rem; }
-
-.abandon {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+.pick-name { font-size: var(--pf-text-caption); color: var(--text-muted); text-align: center; line-height: 1.15; }
+.more {
+    display: inline-flex;
     align-items: center;
-    padding: 8px 10px;
-    border-radius: 12px;
-    font-size: 0.76rem;
-    background: rgba(161, 136, 127, 0.15);
-    border: 1px solid rgba(161, 136, 127, 0.5);
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    margin-top: var(--pf-space-2);
+    font-size: var(--pf-text-footnote);
 }
-.abandon div { display: flex; gap: 6px; }
 
-.extend-banner,
-.check-in-banner,
-.landing-banner {
+/* Banners: one calm card shape; the tone only tints the icon, edge and wash */
+.note {
     width: 100%;
     max-width: 280px;
-    padding: 8px 10px;
-    border-radius: 12px;
-    font-size: 0.74rem;
+    padding: 10px 12px;
+    border-radius: var(--pf-radius-l);
+    font-size: var(--pf-text-footnote);
+    background: color-mix(in srgb, var(--tone) 7%, var(--pf-surface-raised));
+    border: 1px solid color-mix(in srgb, var(--tone) 35%, var(--pf-hairline));
 }
-.extend-banner {
-    background: color-mix(in srgb, #00b4d8 14%, transparent);
-    border: 1px solid color-mix(in srgb, #00b4d8 50%, transparent);
-}
-.check-in-banner {
-    background: color-mix(in srgb, #26a69a 14%, transparent);
-    border: 1px solid color-mix(in srgb, #26a69a 50%, transparent);
-}
-.landing-banner {
-    background: color-mix(in srgb, #81c784 14%, transparent);
-    border: 1px solid color-mix(in srgb, #81c784 50%, transparent);
-}
-.ci-head {
+.note-head {
     display: flex;
-    justify-content: space-between;
     align-items: center;
+    gap: var(--pf-space-2);
 }
-.ci-title {
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
+.note-head > :global(.pf-icon) { color: var(--tone); }
+.note-title {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--pf-text-sub);
+    font-weight: 600;
+    color: var(--text-normal);
 }
-.extend-banner p,
-.check-in-banner p,
-.landing-banner p {
-    margin: 4px 0 8px;
+.note-time { font-variant-numeric: tabular-nums; color: var(--text-muted); font-weight: 500; }
+.note p {
+    margin: 6px 0 10px;
     color: var(--text-muted);
-    line-height: 1.35;
+    line-height: 1.4;
 }
-.ci-actions {
+.note p.note-step { margin-bottom: 0; color: var(--text-normal); }
+.note-actions {
     display: flex;
-    gap: 6px;
-    justify-content: center;
+    flex-wrap: wrap;
+    gap: var(--pf-space-2);
+    justify-content: flex-end;
+    margin-top: var(--pf-space-2);
 }
-.ci-actions button {
-    font-size: 0.72rem;
-    padding: 3px 10px;
+.note p + .note-actions { margin-top: 0; }
+.note-actions button {
+    height: auto;
+    min-height: 28px;
+    padding: 4px 12px;
+    font-size: var(--pf-text-footnote);
+    border-radius: var(--pf-radius-s);
+    white-space: nowrap;
 }
-.extend-banner .ci-main {
-    background: #00b4d8;
-    color: #fff;
+.note-actions .primary {
+    background: var(--interactive-accent);
+    color: var(--text-on-accent, #fff);
+    font-weight: 600;
 }
-.extend-banner .ci-main:hover {
-    background: #0096c7;
-}
-.check-in-banner .ci-main {
-    background: #26a69a;
-    color: #fff;
-}
-.check-in-banner .ci-main:hover {
-    background: #00897b;
-}
-.landing-banner .ci-main {
-    background: #43a047;
-    color: #fff;
-}
-.landing-banner .ci-main:hover {
-    background: #388e3c;
-}
+.note-actions .primary:hover { background: var(--interactive-accent-hover, var(--interactive-accent)); }
+.note-actions .destructive { color: var(--text-error, var(--color-red)); }
+.note-actions .next { min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .breadcrumb-input {
     width: 100%;
-    margin: 4px 0 8px;
+    margin: 0 0 10px;
     padding: 4px 8px;
-    font-size: 0.72rem;
-    border-radius: 6px;
-    border: 1px solid var(--background-modifier-border);
+    font-size: var(--pf-text-footnote);
+    border-radius: var(--pf-radius-s);
+    border: 1px solid var(--pf-hairline);
     background: var(--background-primary);
     color: var(--text-normal);
     box-sizing: border-box;
@@ -736,27 +761,6 @@ function onAmbient(e: Event) {
     outline: none;
     border-color: var(--interactive-accent);
 }
-
-.task-done {
-    width: 100%;
-    max-width: 280px;
-    padding: 8px 10px;
-    border-radius: 12px;
-    font-size: 0.74rem;
-    background: color-mix(in srgb, #43a047 12%, transparent);
-    border: 1px solid color-mix(in srgb, #43a047 45%, transparent);
-}
-.td-head { display: flex; justify-content: space-between; align-items: center; }
-.td-title { font-weight: 700; font-variant-numeric: tabular-nums; }
-.task-done p { margin: 4px 0 8px; color: var(--text-muted); line-height: 1.35; }
-.td-actions { display: flex; gap: 6px; justify-content: center; }
-.td-actions button { font-size: 0.72rem; padding: 3px 10px; }
-.td-main { background: #43a047; color: #fff; }
-.td-main:hover { background: #388e3c; }
-.task-done p.td-step { margin-bottom: 0; color: var(--text-normal); }
-.td-next { min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.abandon button { font-size: 0.72rem; padding: 3px 10px; }
-.keep { background: var(--interactive-accent); color: var(--text-on-accent); }
 
 /* Controls */
 .btn-group {
@@ -772,33 +776,42 @@ function onAmbient(e: Event) {
     background: none;
     box-shadow: none;
     color: var(--text-muted);
-    transition: color 0.15s, transform 0.15s;
+    transition: color var(--pf-dur-fast), background-color var(--pf-dur-fast), transform var(--pf-dur-fast) var(--pf-ease-out);
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
+    width: 34px;
+    height: 34px;
     border-radius: 50%;
 }
 .control:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
-.control.active-icon { color: var(--interactive-accent); }
+/* The open panel reads by shape as well as colour */
+.control.active-icon {
+    color: var(--text-accent, var(--interactive-accent));
+    background: color-mix(in srgb, var(--interactive-accent) 15%, transparent);
+}
 .control:focus-visible,
-.plant-bed:focus-visible {
+.plant-bed:focus-visible,
+.time:focus-visible,
+.mode-chip:focus-visible {
     outline: 2px solid var(--interactive-accent);
     outline-offset: 2px;
 }
 /* Touch screens: 44 pt targets */
 :global(body.is-mobile) .btn-group { width: 264px; }
 :global(body.is-mobile) .control { width: 44px; height: 44px; }
-:global(body.is-mobile) .main-action-btn { width: 52px; height: 52px; }
+:global(body.is-mobile) .main-action-btn { width: 56px; height: 56px; }
+:global(body.is-mobile) .x { width: 44px; height: 44px; margin: -12px -12px -12px auto; }
+:global(body.is-mobile) .note-actions button { min-height: 44px; }
 .main-action-btn {
     width: 48px;
     height: 48px;
-    color: #fff !important;
-    background: var(--ring, var(--interactive-accent));
-    box-shadow: 0 4px 14px color-mix(in srgb, var(--ring, var(--interactive-accent)) 45%, transparent);
+    color: var(--text-on-accent, #fff);
+    background: var(--interactive-accent);
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--interactive-accent) 40%, transparent);
 }
-.main-action-btn:hover { transform: scale(1.07); background: var(--ring, var(--interactive-accent)); }
+.main-action-btn:hover { color: var(--text-on-accent, #fff); background: var(--interactive-accent-hover, var(--interactive-accent)); transform: scale(1.04); }
+.main-action-btn:active { transform: scale(0.96); }
 
 /* Today strip */
 .today {
@@ -808,38 +821,52 @@ function onAmbient(e: Event) {
     width: 100%;
     max-width: 300px;
     justify-content: center;
+    /* Narrow sidebars: the sound picker drops to its own line rather than squeezing the counts */
+    flex-wrap: wrap;
 }
-.goal, .quests-chip {
+.goal, .quests-chip, .ambient {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
-    height: 26px;
-    padding: 0 9px;
-    border-radius: 99px;
-    font-size: 0.7rem;
-    background: var(--background-secondary);
-    border: 1px solid var(--background-modifier-border);
+    gap: 4px;
+    white-space: nowrap;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: var(--pf-radius-pill);
+    font-size: var(--pf-text-footnote);
+    color: var(--text-muted);
+    background: var(--pf-surface-raised);
+    border: 1px solid var(--pf-hairline);
     box-shadow: none;
     cursor: pointer;
 }
+.goal:hover, .quests-chip:hover, .ambient:hover { color: var(--text-normal); border-color: var(--background-modifier-border-hover, var(--pf-hairline)); }
+.goal:focus-visible, .quests-chip:focus-visible, .ambient:focus-within { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
+:global(body.is-mobile) .goal, :global(body.is-mobile) .quests-chip, :global(body.is-mobile) .ambient { height: 44px; }
 .seedling {
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    border: 1.5px solid #81c784;
+    border: 1.5px solid color-mix(in srgb, var(--pf-growth) 70%, transparent);
 }
-.seedling.done { background: #43a047; border-color: #43a047; }
-.seedling.extra { border-color: #ffb300; background: #ffb300; }
-.goal-text { margin-left: 3px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.ambient {
-    height: 26px;
-    padding: 0 4px;
-    font-size: 0.75rem;
-    border-radius: 99px;
+.seedling.done { background: var(--pf-growth); border-color: var(--pf-growth); }
+.seedling.extra { border-color: var(--pomodoro-forest-coin, #e0a800); background: var(--pomodoro-forest-coin, #e0a800); }
+.goal-text { margin-left: 2px; font-weight: 600; color: var(--text-normal); font-variant-numeric: tabular-nums; }
+.unit { font-weight: 500; color: var(--text-muted); }
+.ambient { position: relative; padding: 0 0 0 10px; }
+.ambient select {
+    height: 100%;
+    padding: 0 22px 0 2px;
+    border: none;
+    box-shadow: none;
+    background-color: transparent;
+    font-size: inherit;
+    color: inherit;
+    cursor: pointer;
+    outline: none;
 }
 .pomodoro-extra {
     width: 100%;
-    margin-top: 1rem;
+    margin-top: var(--pf-space-4);
 }
 .breath {
     width: 6px;
@@ -847,10 +874,16 @@ function onAmbient(e: Event) {
     display: inline-block;
     background-color: var(--pomodoro-timer-dot-color);
     border-radius: 50%;
-    animation: blink 1.2s ease-in-out infinite;
+    animation: blink 1.6s ease-in-out infinite;
 }
 @keyframes blink {
     0%, 100% { opacity: 1; }
-    50% { opacity: 0.2; }
+    50% { opacity: 0.25; }
+}
+/* Reduce Motion: no popping, scaling or pulsing; the plant simply appears at its size */
+@media (prefers-reduced-motion: reduce) {
+    .plant, .running .plant :global(svg), .running .head, .breath { animation: none; }
+    .plant { transition: none; }
+    .main-action-btn:hover, .main-action-btn:active { transform: none; }
 }
 </style>

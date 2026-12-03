@@ -32,16 +32,10 @@ $: ratio = item.expected > 0 ? Math.min(100, (item.actual / item.expected) * 100
 $: due = item.due ? describeDue(item.due, item.checked) : null
 $: start = item.start ? describeStart(item.start) : null
 $: hasMeta = item.actual > 0 || item.expected > 0 || !!due || !!start || !!item.lane || sub.total > 0
-
-function onKey(e: KeyboardEvent) {
-    if (e.target !== e.currentTarget) return
-    if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault()
-        onSelect()
-    }
-}
 </script>
 
+<!-- The whole row is a pointer shortcut; keyboard and screen readers use the status button -->
+<!-- svelte-ignore a11y-click-events-have-key-events a11y-no-static-element-interactions -->
 <div
     class="row"
     class:active
@@ -52,16 +46,12 @@ function onKey(e: KeyboardEvent) {
     class:context
     class:subtask={depth > 0}
     style="--pct:{ratio}%; --depth:{depth}"
-    role="button"
-    tabindex="0"
-    aria-pressed={active}
     on:click={onSelect}
-    on:keydown={onKey}
     on:contextmenu|preventDefault={onMenu}
 >
-    <span class="status" aria-hidden="true">
+    <button class="status" aria-pressed={active} aria-label="Focus on this task" on:click|stopPropagation={onSelect}>
         <Icon name={item.checked ? 'check-circle' : 'circle'} size={14} />
-    </span>
+    </button>
 
     <div class="body">
         <TaskItemComponent {render} content={item.description} />
@@ -75,7 +65,6 @@ function onKey(e: KeyboardEvent) {
                         aria-expanded={!collapsed}
                         title="{sub.done} of {sub.total} subtasks done · {collapsed ? 'show' : 'hide'} them"
                         on:click|stopPropagation={onToggle}
-                        on:keydown|stopPropagation
                     >
                         <Icon name={collapsed ? 'chevron-right' : 'chevron-down'} size={10} />
                         <Icon name="list-checks" size={10} />{sub.done}/{sub.total}
@@ -87,7 +76,7 @@ function onKey(e: KeyboardEvent) {
                 <Pomodoros actual={item.actual} expected={item.expected} />
                 {#if rolledUp}
                     <span class="chip rollup" title="Pomodoros on this task and its subtasks: {rollup.actual} done{rollup.expected > 0 ? ` of ${rollup.expected} planned` : ''}">
-                        🍅 {rollup.actual}{rollup.expected > 0 ? `/${rollup.expected}` : ''} in all
+                        <span class="roll-dot" aria-hidden="true"></span>{rollup.actual}{rollup.expected > 0 ? `/${rollup.expected}` : ''} in all
                     </span>
                 {/if}
                 {#if start}
@@ -109,7 +98,6 @@ function onKey(e: KeyboardEvent) {
         class:on={editing}
         aria-label="Edit pomodoros and dates"
         aria-expanded={editing}
-        title="Edit pomodoros and dates"
         on:click|stopPropagation={onEdit}
     >
         <Icon name="sliders" size={14} />
@@ -128,24 +116,26 @@ function onKey(e: KeyboardEvent) {
     background-color: transparent;
     transition: background-color 0.12s;
 }
-/* Pomodoro progress: a thin bar along the bottom edge, like the board's lane bars */
+/* Pomodoro progress: a hairline along the bottom edge, like the board's lane bars; quiet enough not to read as a divider */
 .row.has-progress {
-    background-image: linear-gradient(color-mix(in srgb, var(--color-green) 70%, transparent), color-mix(in srgb, var(--color-green) 70%, transparent));
-    background-size: var(--pct) 3px;
-    background-position: left bottom;
+    background-image: linear-gradient(color-mix(in srgb, var(--pf-growth) 55%, transparent), color-mix(in srgb, var(--pf-growth) 55%, transparent));
+    /* Inset to the content column and lifted off the edge, so it reads as progress, not as a divider */
+    background-origin: content-box;
+    background-size: var(--pct) 2px;
+    background-position: left calc(100% + 4px);
     background-repeat: no-repeat;
 }
 .row:hover {
     background-color: var(--background-modifier-hover);
 }
-.row:focus-visible {
+.row:has(.status:focus-visible) {
     box-shadow: inset 0 0 0 2px var(--interactive-accent);
 }
 .row.active {
     background-color: color-mix(in srgb, var(--interactive-accent) 11%, transparent);
     box-shadow: inset 3px 0 0 var(--interactive-accent);
 }
-.row.active:focus-visible {
+.row.active:has(.status:focus-visible) {
     box-shadow: inset 3px 0 0 var(--interactive-accent), inset 0 0 0 2px var(--interactive-accent);
 }
 /* A thread back up to the parent task */
@@ -166,11 +156,33 @@ function onKey(e: KeyboardEvent) {
     opacity: 0.6;
 }
 .status {
-    margin-top: 2px;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    /* A 28px target around the 14px glyph; the negative margins keep the glyph where it sat */
+    width: 28px;
+    height: 28px;
+    margin: -5px -7px -7px;
+    padding: 0;
+    border: none;
+    border-radius: var(--pf-radius-s);
+    box-shadow: none;
+    background: transparent;
     color: var(--text-muted);
+    cursor: pointer;
+}
+/* The row draws the focus ring */
+.row .status:focus-visible {
+    outline: none;
+}
+:global(body.is-mobile) .status {
+    width: 44px;
+    height: 44px;
+    margin: -13px -15px -15px;
 }
 .row.checked .status {
-    color: var(--color-green);
+    color: var(--pf-growth-text);
 }
 .row.active .status {
     color: var(--interactive-accent);
@@ -203,14 +215,15 @@ function onKey(e: KeyboardEvent) {
     gap: 3px;
     padding: 0 6px;
     height: 16px;
-    border-radius: 99px;
-    font-size: 0.66rem;
+    border-radius: var(--pf-radius-pill);
+    font-size: var(--pf-text-caption);
     font-weight: 600;
     white-space: nowrap;
     color: var(--text-muted);
     background: var(--background-modifier-hover);
 }
 .chip.steps {
+    position: relative;
     height: 16px;
     padding: 0 6px 0 3px;
     border: none;
@@ -218,23 +231,33 @@ function onKey(e: KeyboardEvent) {
     cursor: pointer;
     font-variant-numeric: tabular-nums;
 }
+/* A taller invisible hit area, so the 16px chip is easy to tap without making the row taller */
+.chip.steps::after {
+    content: '';
+    position: absolute;
+    inset: -12px 0;
+}
 .chip.steps:hover {
     color: var(--text-normal);
     background: var(--background-modifier-active-hover, var(--background-modifier-hover));
 }
-.chip.steps:focus-visible {
-    box-shadow: 0 0 0 2px var(--interactive-accent);
-}
 .chip.steps.all {
-    color: var(--color-green);
+    color: var(--pf-growth-text);
     background: color-mix(in srgb, var(--color-green) 14%, transparent);
 }
 .chip.rollup {
+    gap: 4px;
     font-weight: 500;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
     background: transparent;
     padding: 0;
     font-variant-numeric: tabular-nums;
+}
+.roll-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--pf-growth);
 }
 .chip.lane {
     max-width: 110px;
@@ -246,26 +269,26 @@ function onKey(e: KeyboardEvent) {
     box-shadow: inset 0 0 0 1px var(--background-modifier-border);
 }
 .chip.past {
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
     font-weight: 500;
 }
 .chip.later {
     color: var(--text-muted);
 }
 .chip.soon {
-    color: var(--color-orange, #e0a030);
+    color: var(--pf-warn-text);
     background: color-mix(in srgb, var(--color-orange, #e0a030) 14%, transparent);
 }
 .chip.today {
-    color: var(--color-orange, #e0a030);
+    color: var(--pf-warn-text);
     background: color-mix(in srgb, var(--color-orange, #e0a030) 22%, transparent);
 }
 .chip.overdue {
-    color: var(--color-red);
+    color: var(--pf-danger-text);
     background: color-mix(in srgb, var(--color-red) 16%, transparent);
 }
 .chip.future {
-    color: var(--color-blue, var(--interactive-accent));
+    color: color-mix(in srgb, var(--color-blue, var(--interactive-accent)) 60%, var(--text-normal));
     background: color-mix(in srgb, var(--color-blue, var(--interactive-accent)) 14%, transparent);
 }
 
@@ -279,17 +302,24 @@ function onKey(e: KeyboardEvent) {
     margin: -2px 0;
     padding: 0;
     border: none;
-    border-radius: 7px;
+    border-radius: var(--pf-radius-s);
     box-shadow: none;
     background: transparent;
-    color: var(--text-faint);
-    opacity: 0.7;
+    color: var(--pf-text-tertiary);
     cursor: pointer;
-    transition: opacity 0.12s, background-color 0.12s, color 0.12s;
+    transition: opacity var(--pf-dur-fast), background-color var(--pf-dur-fast), color var(--pf-dur-fast);
 }
-.row:hover .edit,
-.edit:focus-visible,
-.edit.on {
+/* With a pointer the edit button waits for the row's hover or focus, so the list isn't a column of
+   repeated icons; touch screens have no hover, so there it always shows */
+@media (hover: hover) and (pointer: fine) {
+    .row:not(:hover):not(:focus-within) .edit:not(.on) {
+        opacity: 0;
+    }
+}
+:global(body.is-mobile) .edit {
+    width: 44px;
+    height: 44px;
+    margin: -11px -8px -11px 0;
     opacity: 1;
 }
 .edit:hover {

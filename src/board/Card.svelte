@@ -1,4 +1,6 @@
 <script lang="ts">
+import { tick } from 'svelte'
+import { get } from 'svelte/store'
 import type { BoardCard } from './BoardModel'
 import type { BoardLaneRole } from '../types/forest'
 import type { CardDragger } from './dnd'
@@ -32,7 +34,9 @@ $: staleAfter = ctx.staleDays
 $: stale = !done && role === 'active' && staleAfter > 0 && age >= staleAfter
 $: showAge = !done && role === 'active' && age >= 1
 $: sub = card.meta.subtasks
-$: hasMeta = card.meta.actual > 0 || card.meta.expected > 0 || !!dueInfo || !!startInfo || !!card.meta.time || sub.total > 0 || showAge
+/** Urgent and high priority also show as words, not only as the colour of the edge. */
+$: prio = card.meta.priority === 'highest' ? 'Urgent' : card.meta.priority === 'high' ? 'High' : ''
+$: hasMeta = !!prio || card.meta.actual > 0 || card.meta.expected > 0 || !!dueInfo || !!startInfo || !!card.meta.time || sub.total > 0 || showAge
 
 function onPointerDown(e: PointerEvent) {
     if (canDrag) dragger.pointerDown(e, card.key, { lane: card.lane, index: card.index }, el)
@@ -71,9 +75,33 @@ function onHover(e: MouseEvent) {
     if (link) ctx.view.hoverLink(link.dataset.href ?? link.getAttribute('href') ?? '', e, link)
 }
 
+/** Moves the card one lane across or one place up or down, and keeps the keyboard focus on it. */
+async function move(dLane: number, dIndex: number) {
+    const lanes = get(ctx.view.doc).lanes
+    const lane = card.lane + dLane
+    const target = lanes[lane]
+    if (!target) return
+    // toIndex counts the target lane's cards without this one
+    const index = dLane ? Math.min(card.index, target.cards.length) : card.index + dIndex
+    if (index < 0 || (!dLane && index >= target.cards.length)) return
+    const key = card.key
+    ctx.view.moveCard({ lane: card.lane, index: card.index }, { lane, index })
+    ctx.announce(dLane ? `Moved to ${target.title}, position ${index + 1}` : `Moved to position ${index + 1} of ${target.cards.length}`)
+    await tick()
+    const next = document.querySelector<HTMLElement>(`[data-card="${CSS.escape(key)}"]`)
+    next?.focus()
+    next?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+
+const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+
 function onKey(e: KeyboardEvent) {
     if (e.target !== e.currentTarget) return
-    if (e.key === 'Enter') {
+    // Alt alone: Cmd/Ctrl+Alt+arrows are Obsidian's back and forward
+    if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && ARROWS[e.key]) {
+        e.preventDefault()
+        void move(...ARROWS[e.key])
+    } else if (e.key === 'Enter') {
         e.preventDefault()
         ctx.edit(card.key)
     } else if (e.key === ' ') {
@@ -85,7 +113,8 @@ function onKey(e: KeyboardEvent) {
 const coinSvg = ICONS.coin
 </script>
 
-<!-- svelte-ignore a11y-no-static-element-interactions a11y-mouse-events-have-key-events -->
+<!-- A group, not a button: it holds its own buttons, links and tags, which screen readers must reach -->
+<!-- svelte-ignore a11y-no-noninteractive-tabindex a11y-no-noninteractive-element-interactions a11y-mouse-events-have-key-events -->
 <div
     bind:this={el}
     class="pf-card"
@@ -97,9 +126,11 @@ const coinSvg = ICONS.coin
     class:no-drag-hint={!canDrag}
     data-card={card.key}
     data-priority={card.meta.priority || null}
-    role="button"
+    role="group"
+    aria-roledescription="card"
     tabindex="0"
     aria-label={card.meta.label}
+    aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"
     on:pointerdown={onPointerDown}
     on:click={onClick}
     on:mouseover={onHover}
@@ -109,14 +140,13 @@ const coinSvg = ICONS.coin
     }}
 >
     {#if focus}
-        <div class="focus-bar" aria-hidden="true"><div class="focus-fill" style="width:{Math.round(focus.ratio * 100)}%"></div></div>
+        <div class="focus-bar" aria-hidden="true"><div class="focus-fill" style="transform:scaleX({focus.ratio})"></div></div>
     {/if}
     <div class="top">
         <button
             class="check"
             class:on={done}
             aria-label={done ? 'Open this card again' : 'Finish this card'}
-            title={done ? 'Open again' : 'Finish'}
             on:click|stopPropagation={() => ctx.view.toggleCard(card.key)}
         >
             <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -129,24 +159,26 @@ const coinSvg = ICONS.coin
             <button
                 class="timer"
                 class:paused={!focus.running}
-                title={focus.running ? 'Pause the timer' : 'Resume the timer'}
                 aria-label={focus.running ? 'Pause the timer' : 'Resume the timer'}
                 on:click|stopPropagation={ctx.toggleTimer}
             >
                 <span class="pulse" aria-hidden="true"></span>{focus.remaining}
             </button>
         {:else if !done}
-            <button class="play" title="Focus on this card" aria-label="Focus on this card" on:click|stopPropagation={() => ctx.view.focusCard(card.key, true)}>
+            <button class="play" aria-label="Focus on this card" on:click|stopPropagation={() => ctx.view.focusCard(card.key, true)}>
                 <Icon name="play" size={11} filled />
             </button>
         {/if}
-        <button class="more" title="Card options" aria-label="Card options" on:click|stopPropagation={(e) => ctx.cardMenu(card, e)}>
+        <button class="more" aria-label="Card options" on:click|stopPropagation={(e) => ctx.cardMenu(card, e)}>
             <Icon name="more" size={13} />
         </button>
     </div>
 
     {#if hasMeta}
         <div class="meta">
+            {#if prio}
+                <span class="chip prio {card.meta.priority}"><Icon name="flag" size={10} />{prio}</span>
+            {/if}
             <Pomodoros actual={card.meta.actual} expected={card.meta.expected} max={6} />
             {#if dueInfo}
                 <span class="chip {dueInfo.tone}" title="Due {longDate(due)}"><Icon name="calendar" size={10} />{dueInfo.text}</span>
@@ -376,7 +408,7 @@ const coinSvg = ICONS.coin
     width: 22px;
     padding: 0;
     background: transparent;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
     opacity: 0;
     transition: opacity 0.14s, background-color 0.14s, color 0.14s;
 }
@@ -440,7 +472,9 @@ const coinSvg = ICONS.coin
 .focus-fill {
     height: 100%;
     background: var(--interactive-accent);
-    transition: width 1s linear;
+    /* Scaled, not resized: it changes every second while the timer runs, and width would re-lay out the board */
+    transform-origin: left;
+    transition: transform 1s linear;
 }
 
 .pf-card.done .text {
@@ -466,7 +500,7 @@ const coinSvg = ICONS.coin
     height: 18px;
     padding: 0 6px;
     border-radius: 6px;
-    font-size: 0.68rem;
+    font-size: var(--pf-text-caption);
     font-weight: 600;
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
@@ -475,32 +509,43 @@ const coinSvg = ICONS.coin
 }
 .chip.soon,
 .chip.today {
-    color: var(--color-orange);
+    color: var(--pf-warn-text);
     background: color-mix(in srgb, var(--color-orange) 14%, transparent);
 }
 .chip.overdue {
-    color: var(--color-red);
+    color: var(--pf-danger-text);
     background: color-mix(in srgb, var(--color-red) 14%, transparent);
 }
 .chip.past {
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
     font-weight: 500;
+}
+.chip.prio.highest {
+    color: var(--pf-danger-text);
+    background: color-mix(in srgb, var(--color-red) 12%, transparent);
+}
+.chip.prio.high {
+    color: var(--pf-warn-text);
+    background: color-mix(in srgb, var(--color-orange) 12%, transparent);
+}
+.pf-card.done .chip.prio {
+    display: none;
 }
 .chip.future {
     color: var(--color-blue);
     background: color-mix(in srgb, var(--color-blue) 12%, transparent);
 }
 .chip.sub.all {
-    color: var(--color-green);
+    color: var(--pf-growth-text);
     background: color-mix(in srgb, var(--color-green) 12%, transparent);
 }
 .chip.age {
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
     background: transparent;
     padding: 0 2px;
 }
 .chip.age.stale {
-    color: var(--color-orange);
+    color: var(--pf-warn-text);
     background: color-mix(in srgb, var(--color-orange) 12%, transparent);
     padding: 0 6px;
 }
@@ -571,8 +616,9 @@ const coinSvg = ICONS.coin
     padding-top: 2px;
 }
 :global(body.is-mobile) .pf-card .check {
-    width: 26px;
-    height: 26px;
+    width: 44px;
+    height: 44px;
+    margin: -10px -9px -10px -9px;
 }
 :global(body.is-mobile) .pf-card .check svg {
     width: 21px;
@@ -580,15 +626,19 @@ const coinSvg = ICONS.coin
 }
 :global(body.is-mobile) .pf-card .play,
 :global(body.is-mobile) .pf-card .more {
-    width: 28px;
-    height: 28px;
-    margin-top: -2px;
+    width: 44px;
+    height: 44px;
+    margin: -10px -8px -10px 0;
+    border-radius: var(--pf-radius-m);
     opacity: 1;
     color: var(--text-muted);
 }
+:global(body.is-mobile) .pf-card .play {
+    margin-right: 0;
+}
 :global(body.is-mobile) .pf-card .timer {
-    height: 28px;
-    margin-top: -2px;
+    height: 32px;
+    margin: -4px 0 -4px 0;
 }
 :global(body.is-mobile) .pf-card .meta {
     padding-left: 33px;

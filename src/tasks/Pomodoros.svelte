@@ -14,9 +14,9 @@ $: label =
 
 {#if total > 0}
     {#if total > max}
-        <span class="count" title={label}>🍅 {actual}{expected > 0 ? `/${expected}` : ''}</span>
+        <span class="count" role="img" aria-label={label}><span class="dot done" aria-hidden="true"></span>{actual}{expected > 0 ? `/${expected}` : ''}</span>
     {:else}
-        <span class="dots" role="img" aria-label={label} title={label}>
+        <span class="dots" role="img" aria-label={label}>
             {#each Array(total) as _, i}
                 <span
                     class="dot"
@@ -43,15 +43,18 @@ $: label =
     transition: background-color 0.2s, border-color 0.2s, transform 0.2s;
 }
 .dot.done {
-    background: var(--color-red);
-    border-color: var(--color-red);
+    background: var(--pf-growth);
+    border-color: var(--pf-growth);
 }
 .dot.over {
-    background: var(--color-orange, #e0a030);
-    border-color: var(--color-orange, #e0a030);
+    background: var(--pomodoro-forest-coin);
+    border-color: var(--pomodoro-forest-coin);
 }
 .count {
-    font-size: 0.7rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: var(--pf-text-footnote);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--text-muted);

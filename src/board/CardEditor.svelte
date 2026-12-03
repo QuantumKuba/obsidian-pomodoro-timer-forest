@@ -350,7 +350,7 @@ const PRIORITIES: { value: Exclude<Priority, ''>; label: string }[] = [
         {#each meta.tags as t (t)}
             <span class="tag-pill">
                 <span>{t}</span>
-                <button type="button" class="tag-rm" aria-label="Remove {t}" title="Remove {t}" on:click={() => removeTag(t)}>
+                <button type="button" class="tag-rm" aria-label="Remove {t}" on:click={() => removeTag(t)}>
                     <Icon name="x" size={10} />
                 </button>
             </span>
@@ -462,10 +462,10 @@ const PRIORITIES: { value: Exclude<Priority, ''>; label: string }[] = [
 
     <div class="actions">
         {#if card}
-            <button type="button" class="icon" title="Focus on this card" aria-label="Focus on this card" on:click={() => { save(); void ctx.view.focusCard(card?.key ?? '', true) }}><Icon name="play" size={12} filled /></button>
-            <button type="button" class="icon" title="Open in the note" aria-label="Open in the note" on:click={(e) => { save(); void ctx.view.openCardInNote(card?.key ?? '', e) }}><Icon name="file-text" size={13} /></button>
-            <button type="button" class="icon" title="Archive" aria-label="Archive this card" on:click={() => { cancel(); ctx.view.archiveCard(card?.key ?? '') }}><Icon name="archive" size={13} /></button>
-            <button type="button" class="icon danger" title="Delete" aria-label="Delete this card" on:click={() => { cancel(); ctx.view.deleteCard(card?.key ?? '') }}><Icon name="trash" size={13} /></button>
+            <button type="button" class="icon" aria-label="Focus on this card" on:click={() => { save(); void ctx.view.focusCard(card?.key ?? '', true) }}><Icon name="play" size={12} filled /></button>
+            <button type="button" class="icon" aria-label="Open in the note" on:click={(e) => { save(); void ctx.view.openCardInNote(card?.key ?? '', e) }}><Icon name="file-text" size={13} /></button>
+            <button type="button" class="icon" aria-label="Archive this card" on:click={() => { cancel(); ctx.view.archiveCard(card?.key ?? '') }}><Icon name="archive" size={13} /></button>
+            <button type="button" class="icon danger" aria-label="Delete this card" on:click={() => { cancel(); ctx.view.deleteCard(card?.key ?? '') }}><Icon name="trash" size={13} /></button>
         {/if}
         <span class="hint">{keepOpen && !mobile ? 'Enter to add · # for tags' : ''}</span>
         <button type="button" class="cancel" title="Esc" on:click={cancel}>Cancel</button>
@@ -551,8 +551,8 @@ textarea:focus-visible {
 }
 .suggest-hint {
     flex: none;
-    font-size: 0.68rem;
-    color: var(--text-faint);
+    font-size: var(--pf-text-caption);
+    color: var(--pf-text-tertiary);
     white-space: nowrap;
 }
 
@@ -695,12 +695,12 @@ textarea:focus-visible {
     color: var(--text-accent, var(--interactive-accent));
 }
 .pool-hint {
-    font-size: 0.64rem;
+    font-size: var(--pf-text-caption);
     opacity: 0.75;
 }
 .pool-empty {
-    font-size: 0.68rem;
-    color: var(--text-faint);
+    font-size: var(--pf-text-caption);
+    color: var(--pf-text-tertiary);
     padding: 2px 4px;
 }
 
@@ -805,7 +805,7 @@ textarea:focus-visible {
     width: 116px;
 }
 .quick {
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
     white-space: nowrap;
 }
 .field.due {
@@ -834,8 +834,8 @@ textarea:focus-visible {
     flex: 1;
     min-width: 0;
     padding: 0 6px;
-    font-size: 0.66rem;
-    color: var(--text-faint);
+    font-size: var(--pf-text-caption);
+    color: var(--pf-text-tertiary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;

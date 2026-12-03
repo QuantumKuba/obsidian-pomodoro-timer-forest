@@ -30,7 +30,7 @@ function rankTitle(i: number): string {
         {#each CHARTER_RANKS as r, i}
             <li class:reached={i <= c.rank} class:current={i === c.rank} title={rankTitle(i)}>
                 <span class="dot"></span>
-                <span class="sr">{r.name}</span>
+                <span class="pf-sr-only">{r.name}</span>
             </li>
         {/each}
     </ol>
@@ -79,19 +79,17 @@ function rankTitle(i: number): string {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 11px 12px 12px;
-    border-radius: 14px;
-    border: 1px solid rgba(201, 162, 90, 0.5);
-    background:
-        linear-gradient(180deg, rgba(232, 194, 122, 0.13), rgba(232, 194, 122, 0) 70%),
-        var(--background-secondary);
+    padding: var(--pf-space-3);
+    border-radius: var(--pf-radius-l);
+    border: 1px solid var(--pf-hairline);
+    background: var(--pf-surface-raised);
 }
 .head { display: flex; align-items: center; gap: 10px; }
 .crest :global(svg) { width: 34px; height: 34px; display: block; }
 .title { display: flex; flex-direction: column; min-width: 0; }
 .eyebrow {
-    font-size: 0.7rem;
-    font-weight: 700;
+    font-size: var(--pf-text-caption);
+    font-weight: 600;
     color: color-mix(in srgb, #a8834a 60%, var(--text-normal));
 }
 .name { font-size: 1.12rem; line-height: 1.15; letter-spacing: 0.01em; }
@@ -130,14 +128,13 @@ function rankTitle(i: number): string {
     border-color: #a8742e;
     box-shadow: 0 0 0 3px rgba(232, 194, 122, 0.3);
 }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .chapter { display: flex; flex-direction: column; gap: 6px; }
-.ch-head { display: flex; justify-content: space-between; gap: 8px; font-size: 0.8rem; font-weight: 700; }
+.ch-head { display: flex; justify-content: space-between; gap: 8px; font-size: var(--pf-text-sub); font-weight: 600; }
 .count { color: var(--text-muted); font-variant-numeric: tabular-nums; font-weight: 600; }
-.story { margin: 0; font-size: 0.72rem; line-height: 1.35; color: var(--text-muted); font-style: italic; }
+.story { margin: 0; font-size: var(--pf-text-footnote); line-height: 1.35; color: var(--text-muted); font-style: italic; }
 .done-all { font-style: normal; }
 .goals { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.goals li { display: flex; align-items: center; gap: 8px; font-size: 0.75rem; }
+.goals li { display: flex; align-items: center; gap: 8px; font-size: var(--pf-text-footnote); }
 .tick {
     width: 16px;
     height: 16px;
@@ -145,15 +142,15 @@ function rankTitle(i: number): string {
     display: grid;
     place-items: center;
     border-radius: 50%;
-    font-size: 0.62rem;
-    font-weight: 900;
+    font-size: var(--pf-text-caption);
+    font-weight: 700;
     color: #fff;
     border: 2px solid var(--background-modifier-border);
 }
 .done .tick { background: #c9a25a; border-color: #c9a25a; }
 .done .g-label { color: var(--text-muted); }
 .g-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.g-meta { font-size: 0.68rem; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.g-meta { font-size: var(--pf-text-caption); color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bar { height: 4px; border-radius: 99px; background: var(--background-modifier-border); overflow: hidden; }
 .fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #e8c27a, #b8862f); transition: width 0.6s ease; }
 .reward {
@@ -168,7 +165,7 @@ function rankTitle(i: number): string {
 }
 .r-art { width: 44px; height: 44px; flex-shrink: 0; }
 .r-art :global(svg) { width: 100%; height: 100%; }
-.r-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; font-size: 0.76rem; }
-.r-sub { font-size: 0.68rem; color: var(--text-muted); }
+.r-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; font-size: var(--pf-text-sub); }
+.r-sub { font-size: var(--pf-text-caption); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .r-sub :global(svg) { width: 12px; height: 12px; vertical-align: -2px; }
 </style>

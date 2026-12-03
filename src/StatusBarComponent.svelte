@@ -14,12 +14,20 @@ const toggleTimer = () => {
 $: {
     if (statusbar) {
         mode = $store.mode
-        const tooltip = $store.hyperfocus
-            ? `Hyperfocus (${$store.elapsedHuman})`
-            : mode === 'WORK'
-              ? 'Work'
-              : 'Break'
+        // setTooltip also sets aria-label, so this is the screen-reader name too
+        const tooltip =
+            ($store.hyperfocus
+                ? `Hyperfocus, ${$store.elapsedHuman} so far`
+                : `${mode === 'WORK' ? 'Focus' : 'Break'}, ${$store.remained.human} left`) +
+            ($store.inSession && !$store.running ? ', paused' : '')
         setTooltip(statusbar, tooltip, { delay: 300, placement: 'top' })
+    }
+}
+
+const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault()
+        toggleTimer()
     }
 }
 
@@ -38,7 +46,7 @@ const ctxMenu = (e: MouseEvent) => {
 
     if ($store.hyperfocus && $store.inSession) {
         menu.addItem((item) => {
-            item.setTitle('Land Hyperfocus (harvest tree)').onClick(() => {
+            item.setTitle('Land hyperfocus (harvest tree)').onClick(() => {
                 void store.land()
             })
         })
@@ -51,7 +59,7 @@ const ctxMenu = (e: MouseEvent) => {
     }
 
     menu.addItem((item) => {
-        const modeTitle = `Switch ${$store.mode === 'WORK' ? 'Break' : 'Work'}`
+        const modeTitle = `Switch to ${$store.mode === 'WORK' ? 'break' : 'focus'}`
         item.setTitle(modeTitle)
         item.onClick(() => {
             store.toggleMode()
@@ -61,7 +69,7 @@ const ctxMenu = (e: MouseEvent) => {
     menu.addSeparator()
 
     menu.addItem((item) => {
-        item.setTitle('Auto-start')
+        item.setTitle('Auto-start next session')
         item.setChecked($settings.autostart)
         item.onClick(() => {
             settings.update((s) => {
@@ -72,7 +80,7 @@ const ctxMenu = (e: MouseEvent) => {
     })
 
     menu.addItem((item) => {
-        item.setTitle('Sound')
+        item.setTitle('Notification sound')
         item.setChecked($settings.notificationSound)
         item.onClick(() => {
             settings.update((s) => {
@@ -82,23 +90,48 @@ const ctxMenu = (e: MouseEvent) => {
         })
     })
 
-    menu.showAtMouseEvent(e)
+    // The menu key and Shift+F10 fire contextmenu with no pointer position
+    if (e.clientX || e.clientY) {
+        menu.showAtMouseEvent(e)
+    } else {
+        const r = statusbar.getBoundingClientRect()
+        menu.showAtPosition({ x: r.left, y: r.top })
+    }
 }
-
-setTooltip
 </script>
 
-<!-- svelte-ignore a11y-no-static-element-interactions -->
-<!-- svelte-ignore a11y-click-events-have-key-events -->
 {#if $settings.useStatusBarTimer}
     <span
+        role="button"
+        tabindex="0"
         on:click={toggleTimer}
+        on:keydown={onKey}
         class="st-timer"
         bind:this={statusbar}
         on:contextmenu={ctxMenu}
     >
-        <span style="margin-right:3px" class="item-icon">
-            {#if $store.running}
+        <span class="item-icon" aria-hidden="true">
+            {#if $store.hyperfocus}
+                <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    class="lucide lucide-waves"
+                    ><path
+                        d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"
+                    /><path
+                        d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"
+                    /><path
+                        d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"
+                    /></svg
+                >
+            {:else if $store.running}
                 <svg
                     xmlns="http://www.w3.org/2000/svg"
                     width="16"
@@ -137,16 +170,23 @@ setTooltip
                 >
             {/if}
         </span>
-        {$store.hyperfocus ? `🌊 ${$store.elapsedHuman}` : $store.remained.human}
+        {$store.hyperfocus ? $store.elapsedHuman : $store.remained.human}
     </span>
 {/if}
 
 <style>
 .item-icon {
-    padding-top: 0;
+    display: inline-flex;
+    margin-inline-end: var(--pf-space-1);
 }
 .st-timer {
     display: inline-flex;
     align-items: center;
+    font-variant-numeric: tabular-nums;
+    border-radius: var(--pf-radius-s);
+}
+.st-timer:focus-visible {
+    outline: 2px solid var(--background-modifier-border-focus);
+    outline-offset: 2px;
 }
 </style>

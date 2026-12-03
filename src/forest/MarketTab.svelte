@@ -6,6 +6,7 @@ import { perkText } from '../services/Progression'
 import { CHARTER_RANKS } from '../services/Charter'
 import { ICONS } from '../assets/floraAssets'
 import type { FloraSpecies, HomesteadBuilding } from '../types/forest'
+import Icon from '../tasks/Icon.svelte'
 
 export let full = false
 
@@ -19,9 +20,9 @@ $: level = $levelInfo.level
 
 function shortfall(sun: number, coin: number): string {
     const parts = []
-    if (g.sunlight < sun) parts.push(`${sun - g.sunlight}☀️`)
-    if (g.coins < coin) parts.push(`${coin - g.coins}🪙`)
-    return parts.length ? `${parts.join(' + ')} to go` : ''
+    if (g.sunlight < sun) parts.push(`${sun - g.sunlight} sunlight`)
+    if (g.coins < coin) parts.push(`${coin - g.coins} coins`)
+    return parts.length ? `${parts.join(' and ')} to go` : ''
 }
 
 function shortfallHtml(sun: number, coin: number): string {
@@ -45,9 +46,9 @@ function placedCount(id: string): number {
 </script>
 
 <div class="pf-market" class:full>
-    <div class="seg">
-        <button class:active={section === 'seeds'} on:click={() => (section = 'seeds')}>🌱 Nursery</button>
-        <button class:active={section === 'builds'} on:click={() => (section = 'builds')}>🔨 Builders</button>
+    <div class="seg" role="group" aria-label="Market section">
+        <button class:active={section === 'seeds'} aria-pressed={section === 'seeds'} on:click={() => (section = 'seeds')}>Nursery</button>
+        <button class:active={section === 'builds'} aria-pressed={section === 'builds'} on:click={() => (section = 'builds')}>Builders</button>
     </div>
 
     {#if section === 'seeds'}
@@ -58,14 +59,14 @@ function placedCount(id: string): number {
                 {@const locked = !owned && level < sp.unlockLevel}
                 {@const afford = g.sunlight >= sp.sunlightCost && g.coins >= sp.coinsCost}
                 <div class="card" class:owned class:locked style="--accent:{sp.color}">
-                    <div class="art">{@html sp.iconSvg}{#if locked}<span class="lock">🔒 Lv {sp.unlockLevel}</span>{/if}</div>
+                    <div class="art">{@html sp.iconSvg}{#if locked}<span class="lock">Lv {sp.unlockLevel}</span>{/if}</div>
                     <div class="body">
                         <div class="title"><strong>{sp.name}</strong><span class="tag">{sp.category}</span></div>
                         <p class="desc">{sp.description}</p>
                         <div class="foot">
                             {#if owned}
                                 {#if g.selectedSpeciesId === sp.id}
-                                    <span class="active-seed">✓ Current seed</span>
+                                    <span class="active-seed"><Icon name="check" size={12} />Current seed</span>
                                 {:else}
                                     <button class="ghost" on:click={() => engine?.selectSpecies(sp.id)}>Use as seed</button>
                                 {/if}
@@ -92,15 +93,15 @@ function placedCount(id: string): number {
                 {@const afford = g.sunlight >= b.sunlightCost && g.coins >= b.coinsCost}
                 {@const atLimit = !!b.limit && placedCount(b.id) >= b.limit}
                 <div class="card" class:owned class:locked>
-                    <div class="art">{@html b.iconSvg}{#if locked}<span class="lock">🔒 Lv {b.unlockLevel}</span>{/if}</div>
+                    <div class="art">{@html b.iconSvg}{#if locked}<span class="lock">Lv {b.unlockLevel}</span>{/if}</div>
                     <div class="body">
                         <div class="title"><strong>{b.name}</strong><span class="tag">{b.category}</span></div>
                         <p class="desc">{b.description}</p>
-                        {#if b.perk}<p class="perk">⚡ {perkText(b, 1)}</p>{/if}
-                        {#if b.maxLevel > 1}<p class="upg">Upgradable to {'★'.repeat(b.maxLevel)}</p>{/if}
+                        {#if b.perk}<p class="perk">{perkText(b, 1)}</p>{/if}
+                        {#if b.maxLevel > 1}<p class="upg">Upgrades to <span class="stars" role="img" aria-label="{b.maxLevel} stars">{'★'.repeat(b.maxLevel)}</span></p>{/if}
                         <div class="foot">
                             {#if owned}
-                                <span class="active-seed">✓ Built</span>
+                                <span class="active-seed"><Icon name="check" size={12} />Built</span>
                             {:else if locked}
                                 <span class="muted">Reach level {b.unlockLevel} to build</span>
                             {:else}
@@ -117,20 +118,20 @@ function placedCount(id: string): number {
                 </div>
             {/each}
         </div>
-        <p class="hint charter-hint">📜 <b>Charter landmarks</b> are never sold. The village earns one each time it rises a rank in the Village Charter (see the Journey tab).</p>
+        <p class="hint charter-hint"><b>Charter landmarks</b> are never sold. The village earns one each time it rises a rank in the Village Charter (see the Journey tab).</p>
         <div class="grid">
             {#each HOMESTEAD_BUILDINGS.filter((b) => b.charterRank) as b (b.id)}
                 {@const earned = g.unlockedBuildings.includes(b.id)}
                 {@const rankName = CHARTER_RANKS[b.charterRank ?? 0]?.name}
                 <div class="card charter" class:owned={earned} class:locked={!earned}>
-                    <div class="art">{@html b.iconSvg}{#if !earned}<span class="lock">📜 {rankName}</span>{/if}</div>
+                    <div class="art">{@html b.iconSvg}{#if !earned}<span class="lock">{rankName}</span>{/if}</div>
                     <div class="body">
                         <div class="title"><strong>{b.name}</strong><span class="tag">{b.category}</span></div>
                         <p class="desc">{b.description}</p>
-                        {#if b.perk}<p class="perk">⚡ {perkText(b, 1)}</p>{/if}
+                        {#if b.perk}<p class="perk">{perkText(b, 1)}</p>{/if}
                         <div class="foot">
                             {#if earned}
-                                <span class="active-seed">✓ Earned</span>
+                                <span class="active-seed"><Icon name="check" size={12} />Earned</span>
                             {:else}
                                 <span class="muted">Earned when the village becomes a {rankName}</span>
                             {/if}
@@ -143,86 +144,98 @@ function placedCount(id: string): number {
 </div>
 
 <style>
-.pf-market { display: flex; flex-direction: column; gap: 10px; }
+.pf-market { display: flex; flex-direction: column; gap: var(--pf-space-3); }
 .seg {
     display: flex;
-    gap: 4px;
-    padding: 3px;
-    border-radius: 10px;
-    background: var(--background-secondary);
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--pf-radius-m);
+    background: var(--pf-surface-raised);
 }
 .seg button {
     flex: 1;
-    font-size: 0.78rem;
+    min-height: 28px;
+    font-size: var(--pf-text-footnote);
+    color: var(--text-muted);
     background: transparent;
     box-shadow: none;
     border: none;
+    border-radius: calc(var(--pf-radius-m) - 2px);
     cursor: pointer;
 }
+.seg button:hover { color: var(--text-normal); }
+:global(.is-mobile) .seg button, :global(.is-mobile) .buy, :global(.is-mobile) .ghost { min-height: 44px; }
 .seg button.active {
+    color: var(--text-normal);
     background: var(--background-primary);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
-    font-weight: 700;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 0.5px var(--pf-hairline);
+    font-weight: 600;
 }
-.hint { margin: 0; font-size: 0.74rem; color: var(--text-muted); }
-.charter-hint { margin-top: 4px; }
-.card.charter { border-style: dashed; border-color: rgba(201, 162, 90, 0.55); }
+.hint { margin: 0; font-size: var(--pf-text-footnote); line-height: 1.4; color: var(--text-muted); }
+.charter-hint { margin-top: var(--pf-space-2); }
+.card.charter { border-style: dashed; }
 .card.charter.owned { border-style: solid; }
-.grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.grid { display: grid; grid-template-columns: 1fr; gap: var(--pf-space-2); }
 .full .grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+/* Cards are not clickable as a whole (the button is), so they get no hover lift */
 .card {
     display: flex;
-    gap: 10px;
-    padding: 10px;
-    border-radius: 12px;
-    background: var(--background-secondary);
-    border: 1px solid var(--background-modifier-border);
-    transition: transform 0.15s, border-color 0.15s;
+    gap: var(--pf-space-3);
+    padding: var(--pf-space-3);
+    border-radius: var(--pf-radius-l);
+    background: var(--pf-surface-raised);
+    border: 1px solid var(--pf-hairline);
 }
-.card:hover { transform: translateY(-1px); border-color: var(--interactive-accent); }
 .card.locked .art :global(svg) { filter: grayscale(1) brightness(0.8); opacity: 0.55; }
-.card.owned { border-color: rgba(102, 187, 106, 0.5); }
-.art { position: relative; width: 58px; height: 58px; flex-shrink: 0; }
+.card.locked .title strong { color: var(--text-muted); }
+.art { position: relative; width: 56px; height: 56px; flex-shrink: 0; }
 .art :global(svg) { width: 100%; height: 100%; }
 .lock {
     position: absolute;
     left: 50%;
     bottom: -2px;
     transform: translateX(-50%);
-    font-size: 0.625rem;
-    font-weight: 700;
+    font-size: var(--pf-text-caption);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    padding: 1px 5px;
-    border-radius: 99px;
+    padding: 0 6px;
+    border-radius: var(--pf-radius-pill);
+    color: var(--text-muted);
     background: var(--background-primary);
-    border: 1px solid var(--background-modifier-border);
+    border: 1px solid var(--pf-hairline);
 }
 .body { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.title { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 0.85rem; }
+.title { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: var(--pf-text-sub); }
+.title strong { font-weight: 600; }
 .tag {
-    font-size: 0.625rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    padding: 1px 6px;
-    border-radius: 4px;
-    color: var(--text-muted);
-    background: var(--background-modifier-border);
+    flex: none;
+    font-size: var(--pf-text-caption);
+    color: var(--pf-text-tertiary);
+    text-transform: capitalize;
 }
-.desc { margin: 0; font-size: 0.72rem; color: var(--text-muted); line-height: 1.3; }
-.perk { margin: 0; font-size: 0.7rem; font-weight: 600; color: #e39b2d; }
-.upg { margin: 0; font-size: 0.66rem; color: #ffb300; letter-spacing: 0.5px; }
-.foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-.cost { font-size: 0.75rem; font-weight: 700; display: inline-flex; align-items: center; gap: 2px; }
+.desc { margin: 0; font-size: var(--pf-text-footnote); color: var(--text-muted); line-height: 1.35; }
+.perk { margin: 0; font-size: var(--pf-text-footnote); font-weight: 500; line-height: 1.35; color: var(--text-normal); }
+.upg { margin: 0; font-size: var(--pf-text-caption); color: var(--text-muted); }
+.upg .stars { color: var(--pomodoro-forest-coin); letter-spacing: 1px; }
+.foot { display: flex; align-items: center; gap: var(--pf-space-2); margin-top: var(--pf-space-1); min-height: 28px; }
+.cost { font-size: var(--pf-text-footnote); font-weight: 600; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 2px; }
 .cost :global(svg), .buy :global(svg) { width: 13px; height: 13px; }
-.muted { font-size: 0.7rem; color: var(--text-muted); }
-.active-seed { font-size: 0.72rem; font-weight: 700; color: #43a047; }
+.muted { font-size: var(--pf-text-footnote); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.active-seed {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--pf-space-1);
+    font-size: var(--pf-text-footnote);
+    font-weight: 600;
+    color: var(--pf-growth-text);
+}
 .buy {
     margin-left: auto;
-    font-size: 0.72rem;
-    padding: 3px 10px;
-    background: var(--interactive-accent);
-    color: var(--text-on-accent);
+    font-size: var(--pf-text-footnote);
+    font-variant-numeric: tabular-nums;
+    padding: 3px 12px;
 }
-.buy:disabled { opacity: 0.6; background: var(--background-modifier-border); color: var(--text-muted); cursor: default; }
-.ghost { font-size: 0.72rem; padding: 3px 9px; }
+.buy:disabled { color: var(--text-muted); cursor: default; }
+.ghost { font-size: var(--pf-text-footnote); padding: 3px 10px; }
 </style>

@@ -133,14 +133,13 @@ const name = (i: PlacedHomesteadItem) => getSpecies(i.itemId)?.name ?? i.itemId
                         class:found
                         class:hung
                         disabled={!found}
-                        aria-label={found ? `${o.name}${hung ? ', hung' : ''}` : 'Not found yet'}
-                        title={found ? `${o.name}. ${o.description} ${hung ? 'Click to take it down.' : 'Click to hang it.'}` : `Not found yet. ${o.from}.`}
+                        aria-label={found ? `${o.name}${hung ? ', hung' : ''}. ${o.description} ${hung ? 'Take it down.' : 'Hang it.'}` : `Not found yet. ${o.from}.`}
                         on:click={() => engine?.toggleOrnament(o.id)}>{@html o.iconSvg}</button>
                 {/each}
             </div>
         {/if}
         <p class="perk">
-            ☀️ +{stage.sunlightPct}% Sunlight on every session{#if next}<span class="dim">{` · at ${next.name}: +${next.sunlightPct}% and ${next.slots} ornaments`}</span>{/if}
+            +{stage.sunlightPct}% Sunlight on every session{#if next}<span class="dim">{` · at ${next.name}: +${next.sunlightPct}% and ${next.slots} ornaments`}</span>{/if}
         </p>
     {/if}
 
@@ -158,12 +157,10 @@ const name = (i: PlacedHomesteadItem) => getSpecies(i.itemId)?.name ?? i.itemId
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 11px 12px 12px;
-    border-radius: 14px;
-    border: 1px solid rgba(122, 170, 96, 0.5);
-    background:
-        linear-gradient(180deg, rgba(140, 200, 103, 0.13), rgba(140, 200, 103, 0) 70%),
-        var(--background-secondary);
+    padding: var(--pf-space-3);
+    border-radius: var(--pf-radius-l);
+    border: 1px solid var(--pf-hairline);
+    background: var(--pf-surface-raised);
 }
 .pf-heart.compact {
     margin-top: 10px;
@@ -188,17 +185,17 @@ const name = (i: PlacedHomesteadItem) => getSpecies(i.itemId)?.name ?? i.itemId
 .compact .portrait { width: 38px; height: 38px; }
 .title { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .eyebrow {
-    font-size: 0.7rem;
-    font-weight: 700;
-    color: color-mix(in srgb, #6f9a50 60%, var(--text-normal));
+    font-size: var(--pf-text-caption);
+    font-weight: 600;
+    color: var(--pf-growth-text);
 }
 .name { font-size: 1.02rem; line-height: 1.15; }
 .compact .name { font-size: 0.88rem; }
-.meta { font-size: 0.66rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.meta { font-size: var(--pf-text-caption); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .bar { height: 5px; margin-top: 2px; border-radius: 99px; background: var(--background-modifier-border); overflow: hidden; }
 .fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #b5df8a, #4f9a4a); transition: width 0.6s ease; }
-.story { margin: 0; font-size: 0.72rem; line-height: 1.35; color: var(--text-muted); font-style: italic; }
-.hint { margin: 0; font-size: 0.68rem; line-height: 1.35; color: var(--text-muted); }
+.story { margin: 0; font-size: var(--pf-text-footnote); line-height: 1.35; color: var(--text-muted); font-style: italic; }
+.hint { margin: 0; font-size: var(--pf-text-caption); line-height: 1.35; color: var(--text-muted); }
 .choose { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .pick {
     display: flex;
@@ -217,7 +214,7 @@ const name = (i: PlacedHomesteadItem) => getSpecies(i.itemId)?.name ?? i.itemId
 .pick:hover { border-color: rgba(122, 170, 96, 0.8); }
 .pick-art { width: 36px; height: 36px; }
 .pick-art :global(svg) { width: 100%; height: 100%; }
-.pick-name { font-size: 0.625rem; color: var(--text-muted); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pick-name { font-size: var(--pf-text-caption); color: var(--text-muted); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .today {
     display: flex;
     align-items: center;
@@ -225,36 +222,35 @@ const name = (i: PlacedHomesteadItem) => getSpecies(i.itemId)?.name ?? i.itemId
     padding: 7px 9px;
     border-radius: 10px;
     background: var(--background-primary);
-    border: 1px dashed rgba(122, 170, 96, 0.6);
+    border: 1px solid var(--pf-hairline);
 }
-.today.done { border-style: solid; border-color: var(--background-modifier-border); }
 .need-art { width: 28px; height: 28px; flex-shrink: 0; }
 .need-art :global(svg) { width: 100%; height: 100%; }
 .need-art.soft { opacity: 0.55; }
-.t-body { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; font-size: 0.72rem; line-height: 1.3; }
-.t-body strong { font-size: 0.76rem; }
+.t-body { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; font-size: var(--pf-text-footnote); line-height: 1.3; }
+.t-body strong { font-size: var(--pf-text-sub); }
 .t-body span { color: var(--text-muted); }
 .tend {
     height: auto;
     padding: 4px 12px;
-    font-size: 0.74rem;
-    font-weight: 700;
-    border-radius: 99px;
-    color: #fff;
-    background: linear-gradient(180deg, #7cbf5a, #4f9a4a);
+    font-size: var(--pf-text-footnote);
+    font-weight: 600;
+    border-radius: var(--pf-radius-pill);
+    color: var(--text-on-accent);
+    background: var(--interactive-accent);
     box-shadow: none;
     cursor: pointer;
 }
 .tend:disabled { opacity: 0.45; cursor: default; }
 .satchel { display: flex; align-items: center; gap: 6px; }
-.label { font-size: 0.66rem; font-weight: 700; color: var(--text-muted); margin-right: auto; }
+.label { font-size: var(--pf-text-caption); font-weight: 600; color: var(--text-muted); margin-right: auto; }
 .care {
     display: inline-flex;
     align-items: center;
     gap: 2px;
     padding: 2px 6px 2px 3px;
     border-radius: 99px;
-    font-size: 0.7rem;
+    font-size: var(--pf-text-footnote);
     background: var(--background-primary);
     border: 1px solid var(--background-modifier-border);
     font-variant-numeric: tabular-nums;
@@ -262,7 +258,7 @@ const name = (i: PlacedHomesteadItem) => getSpecies(i.itemId)?.name ?? i.itemId
 .care.none { opacity: 0.5; }
 .care-art { width: 18px; height: 18px; }
 .care-art :global(svg) { width: 100%; height: 100%; display: block; }
-.orn-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 0.74rem; font-weight: 700; }
+.orn-head { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--pf-text-footnote); font-weight: 600; font-variant-numeric: tabular-nums; }
 .orns { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
 .orn {
     position: relative;
@@ -305,7 +301,7 @@ const name = (i: PlacedHomesteadItem) => getSpecies(i.itemId)?.name ?? i.itemId
 .slot.filled { border-style: solid; border-color: rgba(201, 162, 90, 0.7); }
 .slot :global(svg) { width: 100%; height: 100%; display: block; }
 .slots .meta { margin-left: auto; }
-.perk { margin: 0; font-size: 0.68rem; font-weight: 600; color: #c98a2e; }
+.perk { margin: 0; font-size: var(--pf-text-footnote); line-height: 1.35; font-weight: 500; color: var(--text-normal); }
 .perk .dim { font-weight: 400; color: var(--text-muted); }
 .waiting {
     display: flex;
@@ -319,16 +315,17 @@ const name = (i: PlacedHomesteadItem) => getSpecies(i.itemId)?.name ?? i.itemId
 .w-icons { display: flex; }
 .w-art { width: 20px; height: 20px; margin-right: -5px; }
 .w-art :global(svg) { width: 100%; height: 100%; display: block; }
-.w-text { flex: 1; min-width: 0; padding-left: 6px; font-size: 0.7rem; }
+.w-text { flex: 1; min-width: 0; padding-left: 6px; font-size: var(--pf-text-footnote); }
 .collect {
     height: auto;
     padding: 3px 10px;
-    font-size: 0.7rem;
-    font-weight: 700;
-    border-radius: 99px;
-    color: #4a2d00;
-    background: #ffc94a;
+    font-size: var(--pf-text-footnote);
+    font-weight: 600;
+    border-radius: var(--pf-radius-pill);
+    color: var(--text-normal);
+    background: var(--background-modifier-hover);
     box-shadow: none;
     cursor: pointer;
 }
+:global(.is-mobile) .tend, :global(.is-mobile) .collect { min-height: 44px; }
 </style>

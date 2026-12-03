@@ -8,6 +8,7 @@ import { generateStandaloneForestHtml } from '../services/HtmlExportService'
 import CharterCard from './CharterCard.svelte'
 import NeighboursCard from './NeighboursCard.svelte'
 import HeartTreeCard from './HeartTreeCard.svelte'
+import Icon from '../tasks/Icon.svelte'
 
 export let full = false
 
@@ -17,6 +18,14 @@ $: g = $gamificationStore
 $: board = $questBoard
 $: allDone = !!board && board.quests.every((q) => q.claimed)
 $: stats = g.lifetimeStats
+// The three unearned achievements closest to done
+$: nextUp = ACHIEVEMENTS.filter((a) => a.progress && !g.achievements.includes(a.id) && !a.check(g)) // met ones are awarded on the next game update
+    .map((a) => {
+        const [cur, target] = a.progress?.(g) ?? [0, 1]
+        return { a, cur, target, ratio: Math.min(1, cur / Math.max(1, target)) }
+    })
+    .sort((x, y) => y.ratio - x.ratio)
+    .slice(0, 3)
 $: health = stats.treesGrown + stats.treesWithered > 0 ? Math.round((stats.treesGrown / (stats.treesGrown + stats.treesWithered)) * 100) : 100
 
 function hoursUntilMidnight(): string {
@@ -24,13 +33,6 @@ function hoursUntilMidnight(): string {
     const mid = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
     const mins = Math.round((mid.getTime() - now.getTime()) / 60000)
     return mins > 90 ? `${Math.floor(mins / 60)}h left` : `${mins}m left`
-}
-
-async function copyJson() {
-    const payload = engine?.generateExportPayload()
-    if (!payload) return
-    await navigator.clipboard.writeText(JSON.stringify(payload, null, 2))
-    new Notice('📋 Export JSON copied to clipboard')
 }
 
 function downloadHtml() {
@@ -41,7 +43,7 @@ function downloadHtml() {
     a.download = `homestead-${dateKey()}.html`
     a.click()
     URL.revokeObjectURL(url)
-    new Notice('💾 Village snapshot downloaded')
+    new Notice('Village snapshot downloaded')
 }
 </script>
 
@@ -52,13 +54,13 @@ function downloadHtml() {
 
     <section class="quests">
         <div class="sec-head">
-            <h4>📯 Today's quests</h4>
+            <h4>Today's quests</h4>
             <span class="muted">{hoursUntilMidnight()}</span>
         </div>
         {#if board}
             {#each board.quests as q (q.id)}
                 <div class="quest" class:done={q.claimed}>
-                    <span class="check">{q.claimed ? '✓' : ''}</span>
+                    <span class="check" role="img" aria-label={q.claimed ? 'Done' : 'Not done'}>{#if q.claimed}<Icon name="check" size={11} />{/if}</span>
                     <div class="q-body">
                         <span class="q-title">{q.title}</span>
                         <div class="bar"><div class="fill" style="width:{Math.round((q.progress / q.target) * 100)}%"></div></div>
@@ -72,7 +74,7 @@ function downloadHtml() {
                 {#if board.chestClaimed}
                     Chest opened — new quests at midnight
                 {:else if allDone}
-                    Open the daily chest! (+{CHEST_REWARD.sunlight}{@html ICONS.sunlight} +{CHEST_REWARD.coins}{@html ICONS.coin}, a sapling and a find)
+                    Open the daily chest · +{CHEST_REWARD.sunlight}{@html ICONS.sunlight} +{CHEST_REWARD.coins}{@html ICONS.coin}, a sapling and a find
                 {:else}
                     Finish all three to open the daily chest
                 {/if}
@@ -86,29 +88,41 @@ function downloadHtml() {
 
     <section>
         <div class="sec-head">
-            <h4>🏆 Achievements</h4>
+            <h4>Achievements</h4>
             <span class="muted">{g.achievements.length}/{ACHIEVEMENTS.length}</span>
         </div>
-        <div class="ach-grid">
-            {#each ACHIEVEMENTS as a (a.id)}
-                {@const got = g.achievements.includes(a.id)}
-                {@const prog = a.progress ? a.progress(g) : null}
-                <div class="ach" class:got title="{a.description} — reward +{a.reward.sunlight}☀️ +{a.reward.coins}🪙">
-                    <span class="ach-icon">{a.icon}</span>
-                    <div class="ach-body">
-                        <strong>{a.title}</strong>
-                        <span>{a.description}</span>
-                        {#if !got && prog}
-                            <div class="bar small"><div class="fill" style="width:{Math.min(100, Math.round((prog[0] / prog[1]) * 100))}%"></div></div>
-                        {/if}
+        {#if nextUp.length}
+            <span class="eyebrow">Next up</span>
+            {#each nextUp as n (n.a.id)}
+                <div class="quest next">
+                    <div class="q-body">
+                        <span class="q-title">{n.a.title}</span>
+                        <span class="next-desc">{n.a.description}</span>
+                        <div class="bar"><div class="fill" style="width:{Math.round(n.ratio * 100)}%"></div></div>
                     </div>
+                    <span class="q-meta">{Math.min(n.cur, n.target)}/{n.target}</span>
                 </div>
             {/each}
-        </div>
+        {/if}
+        <details class="all-ach">
+            <summary>All achievements · {g.achievements.length}/{ACHIEVEMENTS.length}</summary>
+            <ul class="ach-grid">
+                {#each ACHIEVEMENTS as a (a.id)}
+                    {@const got = g.achievements.includes(a.id)}
+                    <li class="ach" class:got title="Reward: {a.reward.sunlight} sunlight, {a.reward.coins} coins.">
+                        <span class="ach-icon"><Icon name={got ? 'check-circle' : 'circle'} size={14} /></span>
+                        <div class="ach-body">
+                            <strong>{a.title}<span class="pf-sr-only">{got ? ' (earned)' : ' (locked)'}</span></strong>
+                            <span>{a.description}</span>
+                        </div>
+                    </li>
+                {/each}
+            </ul>
+        </details>
     </section>
 
     <section>
-        <div class="sec-head"><h4>📊 Lifetime</h4></div>
+        <div class="sec-head"><h4>Lifetime</h4></div>
         <div class="stat-grid">
             <div class="stat"><b>{Math.floor(stats.totalFocusMinutes / 60)}h {stats.totalFocusMinutes % 60}m</b><span>focused</span></div>
             <div class="stat"><b>{stats.treesGrown}</b><span>trees grown</span></div>
@@ -125,7 +139,7 @@ function downloadHtml() {
     </section>
 
     <section>
-        <div class="sec-head"><h4>🏷️ Smart seeds</h4></div>
+        <div class="sec-head"><h4>Smart seeds</h4></div>
         <p class="muted small">A tag on the note or task you focus on picks the tree automatically (if you've unlocked it):</p>
         <div class="tags">
             {#each g.tagMappings as tm}
@@ -136,34 +150,32 @@ function downloadHtml() {
     </section>
 
     <section>
-        <div class="sec-head"><h4>🌐 Share & export</h4></div>
+        <div class="sec-head"><h4>Share and export</h4></div>
         <div class="export">
-            <button on:click={downloadHtml}>💾 Download village snapshot (.html)</button>
-            <button on:click={copyJson}>📋 Copy dashboard JSON</button>
+            <button on:click={downloadHtml}>Download village snapshot (.html)</button>
+            <button on:click={() => pluginInstance?.copyExportToClipboard()}>Copy dashboard JSON</button>
         </div>
     </section>
 </div>
 
 <style>
-.pf-journey { display: flex; flex-direction: column; gap: 14px; }
-.full.pf-journey { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); align-items: start; }
-section { display: flex; flex-direction: column; gap: 6px; }
-.sec-head { display: flex; justify-content: space-between; align-items: baseline; }
-h4 { margin: 0; font-size: 0.88rem; }
-.muted { color: var(--text-muted); font-size: 0.72rem; }
+.pf-journey { display: flex; flex-direction: column; gap: var(--pf-space-5); }
+.full.pf-journey { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); align-items: start; gap: var(--pf-space-4); }
+section { display: flex; flex-direction: column; gap: var(--pf-space-2); }
+.sec-head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 2px; }
+h4 { margin: 0; font-size: var(--pf-text-sub); font-weight: 600; }
+.muted { color: var(--text-muted); font-size: var(--pf-text-footnote); font-variant-numeric: tabular-nums; }
 .small { margin: 0; }
 .quest {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 7px 9px;
-    border-radius: 10px;
-    background: var(--background-secondary);
-    border: 1px solid var(--background-modifier-border);
-    font-size: 0.76rem;
+    gap: var(--pf-space-2);
+    padding: var(--pf-space-2) var(--pf-space-3);
+    border-radius: var(--pf-radius-m);
+    background: var(--pf-surface-raised);
+    font-size: var(--pf-text-footnote);
 }
-.quest.done { border-color: rgba(102, 187, 106, 0.55); }
-.quest.done .q-title { color: var(--text-muted); text-decoration: line-through; }
+.quest.done .q-title { color: var(--text-muted); }
 .check {
     width: 18px;
     height: 18px;
@@ -171,68 +183,57 @@ h4 { margin: 0; font-size: 0.88rem; }
     display: grid;
     place-items: center;
     border-radius: 50%;
-    font-size: 0.7rem;
-    font-weight: 900;
     color: #fff;
-    border: 2px solid var(--background-modifier-border);
+    border: 1.5px solid var(--background-modifier-border-hover, var(--pf-hairline));
 }
-.done .check { background: #66bb6a; border-color: #66bb6a; }
-.q-body { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.done .check { background: var(--pf-growth); border-color: var(--pf-growth); }
+.q-body { flex: 1; display: flex; flex-direction: column; gap: var(--pf-space-1); min-width: 0; }
 .q-meta { color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.q-reward { font-size: 0.66rem; color: var(--text-muted); white-space: nowrap; }
+.q-reward { font-size: var(--pf-text-caption); color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .q-reward :global(svg) { width: 12px; height: 12px; vertical-align: -2px; }
-.bar { height: 5px; border-radius: 99px; background: var(--background-modifier-border); overflow: hidden; }
-.bar.small { height: 3px; margin-top: 3px; }
-.fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #9ccc65, #43a047); transition: width 0.6s ease; }
+.bar { height: 4px; border-radius: var(--pf-radius-pill); background: var(--background-modifier-border); overflow: hidden; }
+.fill { height: 100%; border-radius: var(--pf-radius-pill); background: var(--pf-growth); transition: width 0.6s var(--pf-ease-out); }
 .chest {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
+    gap: var(--pf-space-2);
     height: auto;
-    padding: 8px;
-    font-size: 0.75rem;
-    border-radius: 10px;
+    min-height: 36px;
+    padding: var(--pf-space-2);
+    font-size: var(--pf-text-footnote);
+    border-radius: var(--pf-radius-m);
     cursor: default;
 }
-.chest-icon :global(svg) { width: 22px; height: 22px; }
-.chest:disabled { opacity: 0.75; }
+.chest-icon :global(svg) { width: 22px; height: 22px; display: block; }
+.chest:disabled { opacity: 1; color: var(--text-muted); background: transparent; border: 1px dashed var(--pf-hairline); box-shadow: none; }
+/* Ready: the accent, once. No wiggle loop: the badge on the Journey tab already says it */
 .chest.ready {
     cursor: pointer;
-    font-weight: 700;
-    color: #5d3a00;
-    background: linear-gradient(180deg, #ffe082, #ffb300);
-    animation: pf-wiggle 1.8s ease-in-out infinite;
+    font-weight: 600;
+    color: var(--text-on-accent);
+    background: var(--interactive-accent);
 }
-@keyframes pf-wiggle {
-    0%, 80%, 100% { transform: rotate(0); }
-    85% { transform: rotate(-2deg); }
-    90% { transform: rotate(2deg); }
-    95% { transform: rotate(-1deg); }
-}
-.ach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
-.ach {
-    display: flex;
-    gap: 7px;
-    padding: 7px;
-    border-radius: 10px;
-    background: var(--background-secondary);
-    border: 1px solid var(--background-modifier-border);
-    opacity: 0.6;
-    filter: grayscale(0.8);
-}
-.ach.got { opacity: 1; filter: none; border-color: rgba(179, 157, 219, 0.7); }
-.ach-icon { font-size: 1.2rem; }
-.ach-body { display: flex; flex-direction: column; min-width: 0; font-size: 0.68rem; }
-.ach-body strong { font-size: 0.74rem; }
-.ach-body span { color: var(--text-muted); line-height: 1.2; }
-.stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
-.stat { display: flex; flex-direction: column; padding: 8px 10px; border-radius: 10px; background: var(--background-secondary); }
-.stat b { font-size: 1rem; }
-.stat span { font-size: 0.68rem; color: var(--text-muted); }
-.tags { display: flex; flex-wrap: wrap; gap: 5px; }
-.tag-chip { font-size: 0.7rem; padding: 2px 7px; border-radius: 6px; background: var(--background-secondary); }
-.tag-chip.off { opacity: 0.5; }
-.export { display: flex; flex-direction: column; gap: 6px; }
-.export button { font-size: 0.76rem; }
+.chest.ready :global(svg) { width: 13px; height: 13px; vertical-align: -2px; }
+.eyebrow { font-size: var(--pf-text-caption); font-weight: 600; color: var(--text-muted); padding: 0 2px; }
+.next-desc { color: var(--text-muted); font-size: var(--pf-text-caption); line-height: 1.25; }
+.all-ach summary { cursor: pointer; font-size: var(--pf-text-footnote); color: var(--text-muted); padding: var(--pf-space-1) 2px; }
+.ach-grid { list-style: none; margin: var(--pf-space-2) 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--pf-space-2); }
+.ach { display: flex; gap: var(--pf-space-2); padding: 2px; }
+/* Earned is the normal state; what is still to come is the one that steps back */
+.ach:not(.got) strong { color: var(--text-muted); }
+.ach-icon { flex: none; display: grid; place-items: center; height: 1.4em; color: var(--pf-text-tertiary); }
+.ach.got .ach-icon { color: var(--pf-growth-text); }
+.ach-body { display: flex; flex-direction: column; min-width: 0; font-size: var(--pf-text-caption); }
+.ach-body strong { font-size: var(--pf-text-footnote); font-weight: 600; }
+.ach-body span { color: var(--text-muted); line-height: 1.25; }
+.stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--pf-space-1); }
+.stat { display: flex; flex-direction: column; padding: var(--pf-space-2) var(--pf-space-3); border-radius: var(--pf-radius-m); background: var(--pf-surface-raised); }
+.stat b { font-size: 1rem; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.stat span { font-size: var(--pf-text-caption); color: var(--text-muted); }
+.tags { display: flex; flex-wrap: wrap; gap: var(--pf-space-1); }
+.tag-chip { font-size: var(--pf-text-footnote); padding: 2px 8px; border-radius: var(--pf-radius-s); background: var(--pf-surface-raised); }
+.tag-chip.off { color: var(--pf-text-tertiary); }
+.export { display: flex; flex-direction: column; gap: var(--pf-space-2); }
+.export button { font-size: var(--pf-text-footnote); }
 </style>

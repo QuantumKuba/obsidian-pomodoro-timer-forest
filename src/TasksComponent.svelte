@@ -188,7 +188,7 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
         <section class="focus" aria-label="Focus task">
             <div class="focus-top">
                 <span class="focus-tag"><span class="focus-dot"></span>Focusing on</span>
-                <button class="icon-btn" on:click={removeTask} aria-label="Stop focusing on this task" title="Stop focusing on this task">
+                <button class="icon-btn" on:click={removeTask} aria-label="Stop focusing on this task">
                     <Icon name="x" size={13} />
                 </button>
             </div>
@@ -283,21 +283,17 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
 
             {#each visible as g (g.path)}
                 <section class="group" class:pinned={g.pinned}>
-                    <!-- svelte-ignore a11y-no-static-element-interactions -->
-                    <div
-                        class="group-head"
-                        role="button"
-                        tabindex="0"
-                        aria-expanded={!collapsed[g.path]}
-                        on:click={() => toggleGroup(g.path)}
-                        on:keydown={(e) => {
-                            if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                                e.preventDefault()
-                                toggleGroup(g.path)
-                            }
-                        }}
-                    >
-                        <span class="chev"><Icon name={collapsed[g.path] ? 'chevron-right' : 'chevron-down'} size={13} /></span>
+                    <!-- The whole head toggles for a pointer; keyboard and screen readers use the chevron button -->
+                    <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-static-element-interactions -->
+                    <div class="group-head" on:click={() => toggleGroup(g.path)}>
+                        <button
+                            class="chev"
+                            aria-expanded={!collapsed[g.path]}
+                            aria-label="{collapsed[g.path] ? 'Show' : 'Hide'} tasks in {g.name}"
+                            on:click|stopPropagation={() => toggleGroup(g.path)}
+                        >
+                            <Icon name={collapsed[g.path] ? 'chevron-right' : 'chevron-down'} size={13} />
+                        </button>
                         <button class="group-name" on:click|stopPropagation={(e) => tracker.openNote(e, g.path)} title="Open {g.name}">
                             {g.name}
                         </button>
@@ -317,10 +313,9 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
                             class="pin"
                             class:on={g.pinned}
                             aria-pressed={g.pinned}
-                            aria-label={g.pinned ? `Unpin ${g.name}` : `Pin ${g.name}`}
-                            title={g.pinned
-                                ? 'Unpin: stop keeping this note’s tasks here'
-                                : 'Pin: keep this note’s tasks here while you work in other notes'}
+                            aria-label={g.pinned
+                                ? `Unpin ${g.name}: stop keeping its tasks here`
+                                : `Pin ${g.name}: keep its tasks here while you work in other notes`}
                             on:click|stopPropagation={() => togglePinned(g.path)}
                         >
                             <Icon name="pin" size={13} filled={g.pinned} />
@@ -390,7 +385,7 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
     flex-direction: column;
     gap: 4px;
     padding: 9px 10px 10px 12px;
-    border-radius: 12px;
+    border-radius: var(--pf-radius-l);
     border: 1px solid color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border));
     background: linear-gradient(
         135deg,
@@ -407,7 +402,7 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 0.72rem;
+    font-size: var(--pf-text-footnote);
     font-weight: 600;
     color: var(--text-muted);
 }
@@ -415,8 +410,8 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--color-red);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-red) 22%, transparent);
+    background: var(--interactive-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--interactive-accent) 22%, transparent);
 }
 .focus-name {
     width: 100%;
@@ -444,7 +439,7 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 8px;
-    font-size: 0.7rem;
+    font-size: var(--pf-text-footnote);
     color: var(--text-muted);
 }
 .focus-left {
@@ -457,7 +452,7 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
 }
 .focus-topics {
     display: flex;
@@ -470,8 +465,8 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
     align-items: center;
     gap: 3px;
     padding: 1px 6px;
-    border-radius: 99px;
-    font-size: 0.66rem;
+    border-radius: var(--pf-radius-pill);
+    font-size: var(--pf-text-caption);
     font-weight: 600;
     color: var(--text-accent, var(--interactive-accent));
     background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
@@ -486,18 +481,18 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
     gap: 3px;
     padding: 0 6px;
     height: 16px;
-    border-radius: 99px;
-    font-size: 0.66rem;
+    border-radius: var(--pf-radius-pill);
+    font-size: var(--pf-text-caption);
     font-weight: 600;
     background: var(--background-modifier-hover);
 }
 .due-chip.soon,
 .due-chip.today {
-    color: var(--color-orange, #e0a030);
+    color: var(--pf-warn-text);
     background: color-mix(in srgb, var(--color-orange, #e0a030) 18%, transparent);
 }
 .due-chip.overdue {
-    color: var(--color-red);
+    color: var(--pf-danger-text);
     background: color-mix(in srgb, var(--color-red) 16%, transparent);
 }
 .icon-btn {
@@ -511,7 +506,7 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
     border-radius: 6px;
     box-shadow: none;
     background: transparent;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
     cursor: pointer;
 }
 .icon-btn:hover {
@@ -525,8 +520,8 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
     align-items: baseline;
     gap: 0 4px;
     margin-top: 2px;
-    font-size: 0.7rem;
-    color: var(--text-faint);
+    font-size: var(--pf-text-footnote);
+    color: var(--pf-text-tertiary);
     min-width: 0;
 }
 .crumb {
@@ -563,14 +558,14 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
     gap: 3px;
     padding: 0 6px;
     height: 16px;
-    border-radius: 99px;
-    font-size: 0.66rem;
+    border-radius: var(--pf-radius-pill);
+    font-size: var(--pf-text-caption);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     background: var(--background-modifier-hover);
 }
 .steps-chip.all {
-    color: var(--color-green);
+    color: var(--pf-growth-text);
     background: color-mix(in srgb, var(--color-green) 14%, transparent);
 }
 .up-next {
@@ -581,7 +576,7 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
     height: auto;
     margin-top: 4px;
     padding: 6px 8px;
-    border: 1px dashed color-mix(in srgb, var(--interactive-accent) 40%, var(--background-modifier-border));
+    border: 1px solid color-mix(in srgb, var(--interactive-accent) 35%, var(--pf-hairline));
     border-radius: 8px;
     box-shadow: none;
     background: transparent;
@@ -592,12 +587,11 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
     transition: background-color 0.12s, border-color 0.12s;
 }
 .up-next:hover {
-    border-style: solid;
     background: color-mix(in srgb, var(--interactive-accent) 9%, transparent);
 }
 .up-label {
     flex: none;
-    font-size: 0.72rem;
+    font-size: var(--pf-text-footnote);
     font-weight: 600;
     color: var(--text-muted);
 }
@@ -617,7 +611,7 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
 /* The list */
 .panel {
     width: 100%;
-    border-radius: 12px;
+    border-radius: var(--pf-radius-l);
     border: 1px solid var(--background-modifier-border);
     background: var(--background-primary);
     overflow: hidden;
@@ -637,15 +631,16 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
     font-weight: 700;
 }
 .muted {
-    font-size: 0.72rem;
+    font-size: var(--pf-text-footnote);
     font-weight: 500;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
+    font-variant-numeric: tabular-nums;
 }
 .seg {
     display: flex;
     padding: 2px;
     gap: 2px;
-    border-radius: 9px;
+    border-radius: var(--pf-radius-m);
     background: var(--background-modifier-hover);
 }
 .seg-btn {
@@ -653,27 +648,32 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
     height: auto;
     padding: 3px 0;
     border: none;
-    border-radius: 7px;
+    border-radius: 8px;
     box-shadow: none;
     background: transparent;
     color: var(--text-muted);
-    font-size: 0.74rem;
+    font-size: var(--pf-text-footnote);
+    font-weight: 500;
     cursor: pointer;
-    transition: background-color 0.12s, color 0.12s;
+    transition: background-color var(--pf-dur-fast), color var(--pf-dur-fast);
 }
 .seg-btn:hover:not(.on) {
     color: var(--text-normal);
 }
 .seg-btn.on {
-    background: var(--interactive-accent);
-    color: var(--text-on-accent, #fff);
+    background: var(--interactive-normal, var(--background-primary));
+    color: var(--text-normal);
     font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+}
+.seg-btn:focus-visible {
+    box-shadow: 0 0 0 2px var(--interactive-accent);
 }
 .search {
     position: relative;
     display: flex;
     align-items: center;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
 }
 .search > :global(.pf-icon) {
     position: absolute;
@@ -701,19 +701,32 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
     gap: 6px;
     padding: 7px 8px 7px 10px;
     cursor: pointer;
-    outline: none;
     user-select: none;
     background: color-mix(in srgb, var(--background-secondary) 55%, var(--background-primary));
 }
 .group-head:hover {
     background: var(--background-modifier-hover);
 }
-.group-head:focus-visible {
-    box-shadow: inset 0 0 0 2px var(--interactive-accent);
-}
 .chev {
+    flex: none;
     display: inline-flex;
-    color: var(--text-faint);
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin: -4px -4px -4px -5px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    box-shadow: none;
+    background: transparent;
+    color: var(--pf-text-tertiary);
+    cursor: pointer;
+}
+:global(body.is-mobile) .chev {
+    width: 44px;
+    height: 44px;
+    margin: -15px -15px -15px -16px;
 }
 .group-name {
     flex: 0 1 auto;
@@ -742,10 +755,10 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
     flex: none;
     padding: 0 6px;
     height: 16px;
-    border-radius: 99px;
-    font-size: 0.62rem;
+    border-radius: var(--pf-radius-pill);
+    font-size: var(--pf-text-caption);
     font-weight: 600;
-    color: var(--color-green);
+    color: var(--pf-growth-text);
     background: color-mix(in srgb, var(--color-green) 14%, transparent);
 }
 .viewing-dot {
@@ -757,8 +770,8 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
 .group-count {
     margin-left: auto;
     flex: none;
-    font-size: 0.68rem;
-    color: var(--text-faint);
+    font-size: var(--pf-text-caption);
+    color: var(--pf-text-tertiary);
     font-variant-numeric: tabular-nums;
 }
 .pin {
@@ -773,7 +786,7 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
     border-radius: 6px;
     box-shadow: none;
     background: transparent;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
     cursor: pointer;
     transition: color 0.12s, background-color 0.12s, transform 0.12s;
 }
@@ -782,7 +795,7 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
     color: var(--text-normal);
 }
 .pin.on {
-    color: var(--interactive-accent);
+    color: var(--text-accent, var(--interactive-accent));
     transform: rotate(-20deg);
 }
 
@@ -797,17 +810,34 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
     padding: 14px 16px;
     font-size: 0.78rem;
     line-height: 1.45;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
     text-align: center;
 }
 .empty-note {
     padding: 10px 16px 14px;
 }
 .empty-note code {
-    font-size: 0.72rem;
+    font-size: var(--pf-text-footnote);
+}
+/* Touch screens: roomier targets for the small icon buttons */
+:global(body.is-mobile) .icon-btn,
+:global(body.is-mobile) .pin {
+    width: 44px;
+    height: 44px;
+}
+/* The bigger targets overlap the padding instead of making the heads taller */
+:global(body.is-mobile) .focus-top .icon-btn,
+:global(body.is-mobile) .pin {
+    margin: -10px -8px -10px 0;
+}
+:global(body.is-mobile) .seg-btn {
+    padding: 7px 0;
+}
+:global(body.is-mobile) .search input {
+    height: 36px;
 }
 .empty.standalone {
     border: 1px dashed var(--background-modifier-border);
-    border-radius: 12px;
+    border-radius: var(--pf-radius-l);
 }
 </style>

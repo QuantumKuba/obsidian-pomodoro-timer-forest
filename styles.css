@@ -18,6 +18,74 @@ If your plugin does not need CSS, delete this file.
     --pomodoro-forest-streak: #ff7043;
 }
 
+/* The bright resource colours above sit on dark surfaces; on light ones they fall to 1.4–2.6:1, so darken them (≥4.5:1 on white) */
+.theme-light {
+    --pomodoro-forest-sunlight: #b45309;
+    --pomodoro-forest-coin: #8a6100;
+    --pomodoro-forest-streak: #c2410c;
+}
+
+/*
+ * Shared design tokens for every plugin surface (timer, tasks, board, village, settings).
+ * Built on the user's theme variables so community themes still apply.
+ */
+body {
+    /* Obsidian's --text-faint is ~2.9:1 (dark) / ~2.3:1 (light): fine for disabled and decorative marks, too faint for text.
+       This tertiary tier sits between muted and faint: ≥5:1 in the default themes, on the light sidebar (#f6f6f6) too. */
+    --pf-text-tertiary: color-mix(in srgb, var(--text-muted) 80%, var(--text-faint));
+    --pf-radius-s: 6px;
+    --pf-radius-m: 10px;
+    --pf-radius-l: 14px;
+    --pf-radius-pill: 999px;
+    --pf-space-1: 4px;
+    --pf-space-2: 8px;
+    --pf-space-3: 12px;
+    --pf-space-4: 16px;
+    --pf-space-5: 24px;
+    /* Type floor: 11px on phones, 10px on desktop; prefer these over ad-hoc rem values */
+    --pf-text-caption: 0.6875rem;
+    --pf-text-footnote: 0.75rem;
+    --pf-text-sub: 0.8125rem;
+    --pf-surface-raised: var(--background-secondary);
+    --pf-hairline: var(--background-modifier-border);
+    --pf-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --pf-dur-fast: 120ms;
+    --pf-dur-base: 200ms;
+    /* Progress / growth signal, kept separate from the accent so "grown" never reads as "selected" */
+    --pf-growth: var(--color-green);
+    /* Status colours as text. The raw theme colours fail on light surfaces (green ~2.6:1, orange ~2.9:1);
+       mixed 60% toward body text they keep their hue and pass 4.5:1 on white and on their own 14% tint. */
+    --pf-growth-text: color-mix(in srgb, var(--pf-growth) 60%, var(--text-normal));
+    --pf-warn-text: color-mix(in srgb, var(--color-orange) 60%, var(--text-normal));
+    --pf-danger-text: color-mix(in srgb, var(--color-red) 60%, var(--text-normal));
+}
+
+/* The plugin's views (sidebar timer, village, board) */
+:is(.workspace-leaf-content[data-type='timer-view'], .workspace-leaf-content[data-type='pomodoro-homestead-view'], .workspace-leaf-content[data-type='pomodoro-forest-board'])
+    button:focus-visible {
+    /* Components reset box-shadow (Obsidian's focus ring), so draw the ring as an outline instead */
+    outline: 2px solid var(--interactive-accent);
+    outline-offset: 2px;
+}
+
+/* iOS zooms the page into any text field under 16px */
+body.is-mobile
+    :is(.workspace-leaf-content[data-type='timer-view'], .workspace-leaf-content[data-type='pomodoro-homestead-view'], .workspace-leaf-content[data-type='pomodoro-forest-board'])
+    :is(input[type='text'], input[type='search'], input[type='date'], input[type='number'], input:not([type]), textarea, select) {
+    font-size: max(16px, 1em);
+}
+
+/* Read by screen readers, not shown */
+.pf-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
 .status-bar-item.plugin-pomodoro-timer {
     padding-top: 0;
     padding-bottom: 0;
@@ -111,14 +179,15 @@ If your plugin does not need CSS, delete this file.
     filter: brightness(1.1) drop-shadow(0 0 3px rgba(255, 255, 255, 0.7));
 }
 
+/* Scene units, not CSS px: the full page draws the scene at ~0.8–1.2×, so 11 lands near the 10–13px desktop range */
 .pf-scene .pf-link-label {
     font-family: var(--font-interface, system-ui, -apple-system, 'Segoe UI', sans-serif);
-    font-size: 9px;
+    font-size: 11px;
     font-weight: 600;
     fill: #fffdf6;
     stroke: #2b2118;
     stroke-opacity: 0.6;
-    stroke-width: 2.2px;
+    stroke-width: 2.6px;
     paint-order: stroke;
     pointer-events: none;
 }
@@ -207,6 +276,18 @@ If your plugin does not need CSS, delete this file.
     fill: rgba(255, 224, 102, 0.35);
     stroke: #ffe066;
     stroke-width: 2;
+}
+
+/* The keyboard's tile cursor (VillageTab): a solid ring, distinct from the dashed "free tile" marks */
+.pf-scene .pf-hit.pf-cursor {
+    fill: rgba(255, 255, 255, 0.22);
+    stroke: #fff;
+    stroke-width: 2.5;
+    stroke-dasharray: none;
+}
+
+.pf-scene .pf-item.pf-cursor-item {
+    filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff);
 }
 
 .pf-scene .pf-hit.pf-drop-target {

@@ -6,10 +6,12 @@ import { cubicOut } from 'svelte/easing'
 
 export let compact = false
 
-// Counters roll up smoothly instead of jumping — small, satisfying feedback
-const sun = tweened($sunlight, { duration: 900, easing: cubicOut })
-const coin = tweened($coins, { duration: 900, easing: cubicOut })
-const xpRatio = tweened($levelInfo.ratio, { duration: 900, easing: cubicOut })
+// Counters roll up smoothly instead of jumping — small, satisfying feedback; Reduce Motion sets them at once
+const calm = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const duration = calm ? 0 : 900
+const sun = tweened($sunlight, { duration, easing: cubicOut })
+const coin = tweened($coins, { duration, easing: cubicOut })
+const xpRatio = tweened($levelInfo.ratio, { duration, easing: cubicOut })
 $: sun.set($sunlight)
 $: coin.set($coins)
 $: xpRatio.set($levelInfo.ratio)
@@ -18,7 +20,7 @@ $: chapterNote = $charter.chapter ? `${$charter.done} of ${$charter.total} goals
 
 <div class="pf-hud" class:compact>
     <div class="level" title="{$levelInfo.title} · {$levelInfo.into}/{$levelInfo.needed} XP to level {$levelInfo.level + 1}. The village is a {$charter.rankName}: {chapterNote}.">
-        <span class="lvl-badge">{$levelInfo.level}</span>
+        <span class="lvl-badge"><span class="pf-sr-only">Level</span>{$levelInfo.level}</span>
         <div class="lvl-meta">
             <span class="lvl-title">
                 {#if !compact}{`${$levelInfo.title} · `}{/if}<span class="rank">{$charter.rankName}</span>{#if $charter.chapter}<span class="rank-prog">{` · ${$charter.done}/${$charter.total}`}</span>{/if}
@@ -27,12 +29,12 @@ $: chapterNote = $charter.chapter ? `${$charter.done} of ${$charter.total} goals
         </div>
     </div>
     <div class="res">
-        <span class="chip sun" title="Sunlight — earned by focusing">{@html ICONS.sunlight}<b>{Math.round($sun)}</b></span>
-        <span class="chip coin" title="Coins — earned by finishing tasks, quests and focus">{@html ICONS.coin}<b>{Math.round($coin)}</b></span>
-        <span class="chip streak {$streak.current > 0 ? 'lit' : ''}" title="Focus streak · longest {$streak.longest} days">{@html ICONS.flame}<b>{$streak.current}</b></span>
+        <span class="chip sun" title="Sunlight — earned by focusing">{@html ICONS.sunlight}<b>{Math.round($sun).toLocaleString()}</b><span class="pf-sr-only">sunlight</span></span>
+        <span class="chip coin" title="Coins — earned by finishing tasks, quests and focus">{@html ICONS.coin}<b>{Math.round($coin).toLocaleString()}</b><span class="pf-sr-only">coins</span></span>
+        <span class="chip streak {$streak.current > 0 ? 'lit' : ''}" title="Focus streak · longest {$streak.longest} days">{@html ICONS.flame}<b>{$streak.current}</b><span class="pf-sr-only">day streak</span></span>
         {#if !compact}
             <span class="chip vit {$vitality.mood}" title="Village vitality: {$vitality.label}. {$vitality.blurb}">
-                <span class="vit-dot"></span><b>{$vitality.value}%</b>
+                <span class="vit-dot"></span><b>{$vitality.value}%</b><span class="pf-sr-only">vitality, {$vitality.label}</span>
             </span>
         {/if}
     </div>
@@ -46,9 +48,9 @@ $: chapterNote = $charter.chapter ? `${$charter.done} of ${$charter.total} goals
     gap: 10px;
     width: 100%;
     padding: 6px 10px;
-    border-radius: 14px;
-    background: var(--background-secondary);
-    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--pf-radius-l);
+    background: var(--pf-surface-raised);
+    border: 1px solid var(--pf-hairline);
 }
 .level {
     display: flex;
@@ -78,7 +80,7 @@ $: chapterNote = $charter.chapter ? `${$charter.done} of ${$charter.total} goals
     flex: 1;
 }
 .lvl-title {
-    font-size: 0.68rem;
+    font-size: var(--pf-text-caption);
     color: var(--text-muted);
     white-space: nowrap;
     overflow: hidden;
@@ -107,18 +109,18 @@ $: chapterNote = $charter.chapter ? `${$charter.done} of ${$charter.total} goals
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    font-size: 0.78rem;
+    font-size: var(--pf-text-sub);
     font-variant-numeric: tabular-nums;
 }
 .chip :global(svg) {
     width: 15px;
     height: 15px;
 }
-.chip.sun b { color: var(--pomodoro-forest-sunlight, #ffa726); }
-.chip.coin b { color: var(--pomodoro-forest-coin, #e0a800); }
-.chip.streak { filter: grayscale(1); opacity: 0.6; }
-.chip.streak.lit { filter: none; opacity: 1; }
-.chip.streak b { color: var(--pomodoro-forest-streak, #ff7043); }
+/* The icons carry the colour; the numbers stay in body text */
+.chip b { color: var(--text-normal); font-weight: 600; }
+.chip.streak :global(svg) { filter: grayscale(1); opacity: 0.6; }
+.chip.streak.lit :global(svg) { filter: none; opacity: 1; }
+.chip.streak:not(.lit) b { color: var(--text-muted); }
 .vit-dot {
     width: 8px;
     height: 8px;

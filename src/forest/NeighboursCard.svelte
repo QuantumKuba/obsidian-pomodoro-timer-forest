@@ -24,7 +24,7 @@ function idleLine(r: Resident): string {
 
 <section class="pf-neighbours">
     <div class="sec-head">
-        <h4>✉️ Neighbours</h4>
+        <h4>Neighbours</h4>
         <span class="muted" title="Open requests, and how many can be open at once">{open.length}/{slots} requests</span>
     </div>
     {#each RESIDENTS as r (r.id)}
@@ -37,7 +37,7 @@ function idleLine(r: Resident): string {
                 <div class="r-body">
                     <div class="r-head">
                         <strong>{r.name}</strong><span class="role">{r.role}</span>
-                        <span class="hearts" title="{h} of {MAX_HEARTS} hearts. One for every request you fulfil.">{'♥'.repeat(h)}<span class="dim">{'♥'.repeat(MAX_HEARTS - h)}</span></span>
+                        <span class="hearts" role="img" aria-label="{h} of {MAX_HEARTS} hearts. One for every request you fulfil.">{'♥'.repeat(h)}<span class="dim">{'♥'.repeat(MAX_HEARTS - h)}</span></span>
                     </div>
                     {#if req}
                         <p class="quote">“{req.quote}”</p>
@@ -54,7 +54,7 @@ function idleLine(r: Resident): string {
                         <p class="idle">{idleLine(r)}</p>
                     {/if}
                     <p class="keepsake" class:on={h >= KEEPSAKE_HEARTS}>
-                        🎁 {h >= KEEPSAKE_HEARTS ? 'Keepsake' : `At ${'♥'.repeat(KEEPSAKE_HEARTS)}`}: {r.keepsake.text}
+                        {h >= KEEPSAKE_HEARTS ? 'Keepsake' : `Keepsake at ${KEEPSAKE_HEARTS} hearts`}: {r.keepsake.text}
                     </p>
                 </div>
             </div>
@@ -68,38 +68,39 @@ function idleLine(r: Resident): string {
 </section>
 
 <style>
-.pf-neighbours { display: flex; flex-direction: column; gap: 6px; }
-.sec-head { display: flex; justify-content: space-between; align-items: baseline; }
-h4 { margin: 0; font-size: 0.88rem; }
-.muted { color: var(--text-muted); font-size: 0.72rem; }
+.pf-neighbours { display: flex; flex-direction: column; gap: var(--pf-space-2); }
+.sec-head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 2px; }
+h4 { margin: 0; font-size: var(--pf-text-sub); font-weight: 600; }
+.muted { color: var(--text-muted); font-size: var(--pf-text-footnote); font-variant-numeric: tabular-nums; }
 .resident {
     display: flex;
-    gap: 9px;
-    padding: 8px 10px;
-    border-radius: 10px;
-    background: var(--background-secondary);
-    border: 1px solid var(--background-modifier-border);
+    gap: var(--pf-space-3);
+    padding: var(--pf-space-2) var(--pf-space-3);
+    border-radius: var(--pf-radius-l);
+    background: var(--pf-surface-raised);
+    border: 1px solid var(--pf-hairline);
 }
-.resident.asking { border-color: rgba(232, 128, 140, 0.55); }
+/* An open request: a quiet rose edge, the colour of the hearts it earns */
+.resident.asking { box-shadow: inset 3px 0 0 #e06a7a; }
 .resident.away { align-items: center; opacity: 0.6; }
 .resident.away .portrait { filter: grayscale(1); height: 30px; width: 20px; }
 .portrait { width: 26px; height: 39px; flex-shrink: 0; }
 .portrait :global(svg) { width: 100%; height: 100%; }
 .r-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .r-head { display: flex; align-items: baseline; gap: 6px; font-size: 0.8rem; }
-.role { font-size: 0.68rem; color: var(--text-muted); }
-.hearts { margin-left: auto; font-size: 0.72rem; letter-spacing: 1px; color: #e06a7a; white-space: nowrap; }
+.role { font-size: var(--pf-text-caption); color: var(--text-muted); }
+.hearts { margin-left: auto; font-size: var(--pf-text-footnote); letter-spacing: 1px; color: #e06a7a; white-space: nowrap; }
 .hearts .dim { color: var(--background-modifier-border); }
-.quote { margin: 0; font-size: 0.73rem; line-height: 1.35; font-style: italic; }
-.req-row { display: flex; justify-content: space-between; gap: 8px; font-size: 0.72rem; font-weight: 600; }
+.quote { margin: 0; font-size: var(--pf-text-footnote); line-height: 1.35; font-style: italic; }
+.req-row { display: flex; justify-content: space-between; gap: 8px; font-size: var(--pf-text-footnote); font-weight: 600; }
 .q-meta { color: var(--text-muted); font-variant-numeric: tabular-nums; font-weight: 400; }
 .bar { height: 4px; border-radius: 99px; background: var(--background-modifier-border); overflow: hidden; }
 .fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #f3a6b0, #d9576b); transition: width 0.6s ease; }
 .req-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.q-reward { font-size: 0.66rem; color: var(--text-muted); white-space: nowrap; }
+.q-reward { font-size: var(--pf-text-caption); color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .q-reward :global(svg) { width: 12px; height: 12px; vertical-align: -2px; }
 .later {
-    font-size: 0.66rem;
+    font-size: var(--pf-text-caption);
     padding: 1px 8px;
     height: auto;
     background: transparent;
@@ -109,7 +110,9 @@ h4 { margin: 0; font-size: 0.88rem; }
     cursor: pointer;
 }
 .later:hover { color: var(--text-normal); }
-.idle { margin: 0; font-size: 0.7rem; color: var(--text-muted); line-height: 1.3; }
-.keepsake { margin: 0; font-size: 0.66rem; color: var(--text-faint, var(--text-muted)); }
-.keepsake.on { color: #c98a2e; font-weight: 600; }
+:global(body.is-mobile) .later { position: relative; }
+:global(body.is-mobile) .later::after { content: ''; position: absolute; inset: -12px -4px; }
+.idle { margin: 0; font-size: var(--pf-text-footnote); color: var(--text-muted); line-height: 1.3; }
+.keepsake { margin: 0; font-size: var(--pf-text-caption); color: var(--pf-text-tertiary); }
+.keepsake.on { color: var(--pomodoro-forest-sunlight); font-weight: 600; }
 </style>

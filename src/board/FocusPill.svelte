@@ -41,7 +41,7 @@ function showCard() {
                 {compact ? 'Tap' : 'Press'} <Icon name="play" size={9} filled /> on a card to focus{compact ? '' : ' on it'}
             {/if}
         </span>
-        <button class="go" title={topicText ? `Start focusing on ${topicText}` : 'Start a focus session without a card'} aria-label="Start a focus session" on:click={() => timer.start()}>
+        <button class="go" aria-label={topicText ? `Start focusing on ${topicText}` : 'Start a focus session'} on:click={() => timer.start()}>
             <Icon name="play" size={11} filled />
         </button>
     {:else}
@@ -60,7 +60,7 @@ function showCard() {
                 <Icon name="check" size={12} />Harvest
             </button>
         {/if}
-        <button class="go" aria-label={t.running ? 'Pause' : 'Start'} title={t.running ? 'Pause' : idle ? 'Start the session' : 'Resume'} on:click={() => timer.toggleTimer()}>
+        <button class="go" aria-label={t.running ? 'Pause' : idle ? 'Start the session' : 'Resume'} on:click={() => timer.toggleTimer()}>
             <Icon name={t.running ? 'pause' : 'play'} size={11} filled />
         </button>
     {/if}
@@ -150,7 +150,7 @@ function showCard() {
     gap: 5px;
     padding-right: 2px;
     font-size: 0.74rem;
-    color: var(--text-faint);
+    color: var(--pf-text-tertiary);
     white-space: nowrap;
 }
 .go,
@@ -179,7 +179,7 @@ function showCard() {
     padding: 0 9px;
     font-size: 0.72rem;
     font-weight: 650;
-    color: var(--color-green);
+    color: var(--pf-growth-text);
     background: color-mix(in srgb, var(--color-green) 14%, transparent);
 }
 .harvest:hover {

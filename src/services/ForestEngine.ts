@@ -578,7 +578,7 @@ export default class ForestEngine {
 
             this.emit({
                 kind: 'harvest',
-                title: isHyper ? `🌊 ${species.name} fully grown!` : `${species.name} fully grown!`,
+                title: `${species.name} fully grown`,
                 subtitle: newTree.taskText || (newTree.notePath ? newTree.notePath.split('/').pop()?.replace(/\.md$/, '') : undefined),
                 speciesId,
                 ...earned,
@@ -610,7 +610,8 @@ export default class ForestEngine {
         this.activePlantStore.set(null)
 
         if (settings.forestSounds) this.soundManager.playHarvestCelebration()
-        if (settings.enableCelebrationParticles) this.confettiEngine.triggerCelebration(speciesId)
+        // Reduce Motion: no confetti, the reward card still shows
+        if (settings.enableCelebrationParticles && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) this.confettiEngine.triggerCelebration(speciesId)
 
         if (settings.logForestToDailyNote && result) {
             const r = result as SessionCompletionResult
@@ -1071,7 +1072,7 @@ export default class ForestEngine {
             g.chestPity = find.ornament ? 0 : (g.chestPity || 0) + 1
             lines.push(...this.leaveFind(g, find.itemId, 'chest', { note: 'The daily chest' }))
 
-            this.emit({ kind: 'chest', title: 'Daily chest opened!', subtitle: 'All three quests done — see you tomorrow.', ...earned, lines })
+            this.emit({ kind: 'chest', title: 'Daily chest opened', subtitle: 'All three quests done — see you tomorrow.', ...earned, lines })
         })
     }
 
@@ -1432,8 +1433,8 @@ export default class ForestEngine {
         const earned = this.grant(g, { sunlight: 25 * levelAfter, coins: 3 * levelAfter })
         this.emit({
             kind: 'levelup',
-            title: 'Your village grew!',
-            subtitle: unlocks.length ? 'New things to discover:' : 'Your village grows more beautiful.',
+            title: `Level ${levelAfter}`,
+            subtitle: unlocks.length ? 'Now unlocked' : 'The village keeps growing.',
             ...earned,
             xp: 0,
             levelUp: levelAfter,
@@ -1470,7 +1471,7 @@ export default class ForestEngine {
             kind: 'island',
             islandId: island.id,
             biome: island.biome,
-            title: '🧭 Land sighted!',
+            title: 'Land sighted',
             subtitle: first
                 ? 'An island lies off your village. Open the Isles tab and decide what it stands for: a tag, a folder or a note. Focusing on that builds the bridge.'
                 : 'Another island on the horizon. Chart it in the Isles tab when you know what it should stand for.',
@@ -1532,7 +1533,7 @@ export default class ForestEngine {
             kind: 'island',
             islandId: island.id,
             biome: island.biome,
-            title: `You reached ${name}!`,
+            title: `You reached ${name}`,
             subtitle: 'Built plank by plank, out of your own focus. It grows from here with every minute you give its subject.',
             ...earned,
             lines,

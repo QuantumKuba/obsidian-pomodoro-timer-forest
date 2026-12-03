@@ -155,7 +155,10 @@ afterUpdate(() => {
         const y = Number(tile.dataset.y)
         tile.classList.toggle('pf-selected', !!selected && selected.gridX === x && selected.gridY === y)
         tile.classList.toggle('pf-target', targeting && !occupied.has(`${x},${y}`))
+        tile.classList.toggle('pf-cursor', !!cursor && cursor.x === x && cursor.y === y)
     })
+    // A tile under a building is hidden by it: ring the building too
+    frame.querySelectorAll<SVGElement>('.pf-item').forEach((el) => el.classList.toggle('pf-cursor-item', !!cursorItem && el.getAttribute('data-item') === cursorItem.id))
     if (drag?.isDragging) {
         updateDragTileHighlights()
     }
@@ -180,9 +183,9 @@ function itemName(item: PlacedHomesteadItem): string {
     return item.customName || (item.itemType === 'tree' ? getSpecies(item.itemId)?.name : getBuilding(item.itemId)?.name) || item.itemId
 }
 
-/** Sell one spare sapling (the whole stack with Shift) and let go of it if it was being placed. */
-function sell(inv: { key: string; id: string; count: number }, e: MouseEvent) {
-    const earned = engine?.sellSapling(inv.id, e.shiftKey ? inv.count : 1) ?? 0
+/** Sell one spare sapling (or the whole stack) and let go of it if it was being placed. */
+function sell(inv: { key: string; id: string; count: number }, all = false) {
+    const earned = engine?.sellSapling(inv.id, all ? inv.count : 1) ?? 0
     if (earned && placingKey === inv.key && !(($gamificationStore.inventory[inv.key] ?? 0) > 0)) placingKey = null
 }
 
@@ -198,17 +201,17 @@ function harvest(ids?: string[]) {
 
 // The villagers celebrate the big moments with you
 const CHEERS: Partial<Record<RewardEvent['kind'], string>> = {
-    harvest: 'A new tree! Well done!',
-    early: 'Task done. Nice work!',
-    levelup: 'The village is growing!',
-    chest: 'Ooh, what was in the chest?',
-    quest: 'Quest done!',
-    achievement: 'That calls for a celebration!',
-    rank: 'A new chapter for the village!',
-    request: 'Thank you, neighbour!',
-    treasure: 'Ooh, what did you find?',
-    heart: 'That tree of yours looks happy.',
-    island: 'Land ho!',
+    harvest: 'A new tree.',
+    early: 'Task done.',
+    levelup: 'The village grows.',
+    chest: 'The chest is open.',
+    quest: 'Quest done.',
+    achievement: 'Well earned.',
+    rank: 'A new chapter.',
+    request: 'Thank you, neighbour.',
+    treasure: 'A find.',
+    heart: 'The Heart Tree looks well.',
+    island: 'New land.',
 }
 const cheered = new Set<string>()
 let watching = false
@@ -258,8 +261,12 @@ function onSceneClick(e: MouseEvent) {
         selectedId = null
         return
     }
-    const x = Number(el.getAttribute('data-x'))
-    const y = Number(el.getAttribute('data-y'))
+    activateTile(Number(el.getAttribute('data-x')), Number(el.getAttribute('data-y')))
+}
+
+/** A tile was clicked, or chosen with the keyboard: place, move, select or harvest. */
+function activateTile(x: number, y: number) {
+    if (!engine) return
     const occupant = g.homestead.find((i) => i.gridX === x && i.gridY === y)
 
     if (placingKey) {
@@ -285,6 +292,34 @@ function onSceneClick(e: MouseEvent) {
     selectedId = occupant ? occupant.id : null
     // A ripe plot is picked with the same click that selects it
     if (occupant && isRipePlot(occupant)) harvest([occupant.id])
+}
+
+// Keyboard path into the scene: arrow keys walk a tile cursor, Enter or Space acts on that tile
+let cursor: { x: number; y: number } | null = null
+const ARROWS: Record<string, [number, number]> = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] }
+$: cursorItem = cursor ? g.homestead.find((i) => i.gridX === cursor?.x && i.gridY === cursor?.y) : undefined
+$: cursorNote = cursor ? `Row ${cursor.y + 1}, column ${cursor.x + 1}: ${cursorItem ? itemName(cursorItem) : 'empty'}` : ''
+
+function onFrameKey(e: KeyboardEvent) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return
+    const step = ARROWS[e.key]
+    const start = () => (selected ? { x: selected.gridX, y: selected.gridY } : { x: Math.floor(g.landSize / 2), y: Math.floor(g.landSize / 2) })
+    if (step) {
+        e.preventDefault()
+        const c = cursor ?? start()
+        const clamp = (n: number) => Math.max(0, Math.min(g.landSize - 1, n))
+        cursor = cursor ? { x: clamp(c.x + step[0]), y: clamp(c.y + step[1]) } : c
+    } else if (e.key === 'Enter' || e.key === ' ') {
+        if (e.target !== frame) return
+        e.preventDefault()
+        if (cursor) activateTile(cursor.x, cursor.y)
+        else cursor = start()
+    }
+}
+
+/** Hand the keyboard to the scene, e.g. after choosing something to place */
+function focusScene() {
+    frame?.focus({ preventScroll: true })
 }
 
 function onPointerDown(e: PointerEvent) {
@@ -407,7 +442,7 @@ function onPointerUp(e: PointerEvent) {
     if (currentDrag.overStash) {
         currentDrag.stashing = true
         playSound('pickup')
-        life.pop({ x: currentDrag.originX, y: currentDrag.originY }, 'Stowed 📦')
+        life.pop({ x: currentDrag.originX, y: currentDrag.originY }, 'Stowed')
         setTimeout(() => {
             if (engine) engine.stowHomesteadItem(currentDrag.item.id)
             if (selectedId === currentDrag.item.id) selectedId = null
@@ -463,6 +498,7 @@ export function startPlacing(key: string) {
     movingId = null
     selectedId = null
     placingKey = placingKey === key ? null : key
+    if (placingKey) focusScene()
 }
 
 function cancelModes() {
@@ -481,6 +517,7 @@ function onKey(e: KeyboardEvent) {
         }
         cancelModes()
         selectedId = null
+        cursor = null
     }
 }
 
@@ -502,8 +539,8 @@ function travel(key: string) {
     viewedIsland.set(target ? target.id : null)
 }
 
-function selectBiome(id: BiomeType) {
-    engine?.selectBiome(id)
+function selectBiome(id: string) {
+    engine?.selectBiome(id as BiomeType)
 }
 
 onMount(() => window.addEventListener('keydown', onKey))
@@ -526,9 +563,9 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
 <div class="pf-village" class:full>
     {#if world.islands?.length}
         <div class="isles">
-            <button class="isle" class:active={!islandId} on:click={() => travel('home')}>🏡 Home</button>
+            <button class="isle" class:active={!islandId} aria-pressed={!islandId} on:click={() => travel('home')}><span class="swatch biome-{world.activeBiome}"></span>Home</button>
             {#each reached as isle (isle.id)}
-                <button class="isle" class:active={islandId === isle.id} title="{islandName(isle)}: {masteryTitle(isle.level)}, mastery {isle.level}" on:click={() => travel(isle.id)}>
+                <button class="isle" class:active={islandId === isle.id} aria-pressed={islandId === isle.id} title="{islandName(isle)}: {masteryTitle(isle.level)}, mastery {isle.level}" on:click={() => travel(isle.id)}>
                     <span class="swatch biome-{isle.biome}"></span>{islandName(isle)}
                 </button>
             {/each}
@@ -538,9 +575,9 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
                     title={horizon.focus ? `The bridge to ${islandName(horizon)} grows with focus on ${focusLabel(horizon.focus)}` : 'An island is in sight. Decide what it stands for.'}
                     on:click={() => dispatch('isles')}>
                     {#if horizon.focus}
-                        🪵 {islandName(horizon)}<span class="chip-prog">{Math.floor(horizonBridge.laid)}/{horizonBridge.target}</span>
+                        {islandName(horizon)}<span class="chip-prog">{Math.floor(horizonBridge.laid)}/{horizonBridge.target}</span>
                     {:else}
-                        🧭 Land sighted<span class="chip-prog">chart it</span>
+                        Land sighted<span class="chip-prog">chart it</span>
                     {/if}
                 </button>
             {/if}
@@ -553,36 +590,30 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
                 <strong>{islandName(here)}</strong>
                 <span class="muted">{BIOME_CONFIGS[here.biome]?.name} · {masteryTitle(here.level)} · {focusLabel(here.focus)}</span>
             </div>
-        {:else}
-            <div class="biomes">
-                {#each BIOME_IDS as id}
-                    {@const conf = BIOME_CONFIGS[id]}
-                    {@const unlocked = g.unlockedBiomes.includes(id)}
-                    <button
-                        class="biome {id === g.activeBiome ? 'active' : ''}"
-                        class:locked={!unlocked}
-                        title={unlocked ? `${conf.name}: ${conf.description}` : `${conf.name} — unlocks at level ${BIOME_UNLOCK_LEVELS[id]}`}
-                        on:click={() => selectBiome(id)}>
-                        <span class="swatch biome-{id}"></span>{#if full}{conf.name}{/if}
-                        {#if !unlocked}<span class="lock">🔒</span>{/if}
-                    </button>
-                {/each}
-            </div>
         {/if}
         <div class="village-stats">
             {#if ripeCount}
-                <button class="harvest-all" title="Pick every ripe crop" on:click={() => harvest()}>🧺 Harvest {ripeCount}</button>
+                <button class="harvest-all" title="Pick every ripe crop" on:click={() => harvest()}>Harvest {ripeCount}</button>
             {/if}
-            <span title="Charm grows with every tree, building and upgrade">💐 {$charm} charm</span>
-            <span title={$vitality.blurb}>🌿 {$vitality.label}</span>
+            <span title="Charm grows with every tree, building and upgrade"><b>{$charm}</b> charm</span>
+            <span class="sep" aria-hidden="true">·</span>
+            <span title={$vitality.blurb}>{$vitality.label}</span>
         </div>
     </div>
 
     <div class="layout">
-        <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-static-element-interactions -->
+        <!-- Pointer: click, drag to move, drop on the stash. Keyboard: arrows walk a tile cursor, Enter acts on it -->
+        <!-- role=application is a focusable widget with its own keys; Svelte's lint counts it as non-interactive -->
+        <!-- svelte-ignore a11y-no-noninteractive-tabindex a11y-no-noninteractive-element-interactions -->
         <div
             class="scene-frame"
+            role="application"
+            aria-roledescription="village map"
+            aria-label="Village. Arrow keys move between tiles; Enter selects, places or moves; Escape cancels."
+            tabindex="0"
             bind:this={frame}
+            on:keydown={onFrameKey}
+            on:blur={() => (cursor = null)}
             class:placing={placingKey || movingId}
             class:is-dragging={drag?.isDragging}
             on:click={onSceneClick}
@@ -593,17 +624,19 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
         >
             {@html sceneHtml}
             <div class="life-layer" bind:this={lifeLayer}></div>
+            <span class="pf-sr-only" aria-live="polite">{cursorNote}</span>
 
-            <!-- Cute Stash Icon in the Corner -->
+            <!-- The stash: drop a piece on it to stow it; clicking it shows the inventory -->
             <div
                 class="pf-stash-target"
                 bind:this={stashEl}
                 class:active={drag?.isDragging}
                 class:hover={drag?.overStash}
                 on:click={onStashClick}
+                on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onStashClick(new MouseEvent('click')) } }}
                 role="button"
                 tabindex="0"
-                title="Stash: drop a piece here to stow it back to inventory"
+                aria-label="Stash: show the inventory, or drop a piece here to stow it"
             >
                 <div class="pf-stash-icon-wrap">
                     <svg class="pf-stash-svg" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -623,13 +656,12 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
                             <circle cx="18" cy="16.5" r="0.9" fill="#664d00"/>
                         </g>
                     </svg>
-                    <span class="pf-stash-sparkle">✨</span>
                 </div>
                 <div class="pf-stash-label">
                     {#if drag?.overStash}
-                        <span class="pf-stash-text highlight">Stow here! ✨</span>
+                        <span class="pf-stash-text highlight">Release to stow</span>
                     {:else if drag?.isDragging}
-                        <span class="pf-stash-text ready">Drop to Stow 📦</span>
+                        <span class="pf-stash-text ready">Drop to stow</span>
                     {:else}
                         <span class="pf-stash-text idle">Stash</span>
                     {/if}
@@ -659,8 +691,8 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
             {/if}
 
             {#if placingKey || movingId}
-                <div class="mode-banner">
-                    <span>{placingKey ? `Tap an empty tile to place ${placingName}` : 'Tap an empty tile to move it there'}</span>
+                <div class="mode-banner" role="status">
+                    <span>{placingKey ? `Choose an empty tile for ${placingName}` : 'Choose an empty tile to move it to'}</span>
                     <button on:click|stopPropagation={cancelModes}>Done</button>
                 </div>
             {/if}
@@ -685,11 +717,11 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
                                 <div class="crop-bar" class:ripe={progress >= 1}><div style="width:{Math.round(progress * 100)}%"></div></div>
                                 <p class="perk next">Grows with every minute you focus. Each finished task waters it (+{TASK_WATERING_MINUTES}m). It never wilts.</p>
                             {:else if selBuilding?.charterRank}
-                                <p class="perk">📜 Charter landmark, earned on becoming a {CHARTER_RANKS[selBuilding.charterRank]?.name}.</p>
-                                {#if selBuilding.perk}<p class="perk">⚡ {perkText(selBuilding, selected.level)}</p>{/if}
+                                <p class="perk next">Charter landmark, earned on becoming a {CHARTER_RANKS[selBuilding.charterRank]?.name}.</p>
+                                {#if selBuilding.perk}<p class="perk">{perkText(selBuilding, selected.level)}</p>{/if}
                                 {#if selBuilding.id === 'clock_tower'}<p class="perk next">It has struck {Math.floor(g.lifetimeStats.totalFocusMinutes / 60)} hours of your focus.</p>{/if}
                             {:else if selBuilding?.perk}
-                                <p class="perk">⚡ {perkText(selBuilding, selected.level)}</p>
+                                <p class="perk">{perkText(selBuilding, selected.level)}</p>
                                 {#if !upgrade?.maxed}<p class="perk next">Next: {perkText(selBuilding, selected.level + 1)}</p>{/if}
                             {:else if selected.itemType === 'tree' && isHeart}
                                 <p class="perk">♥ Your Heart Tree · {heartStage(g).name}</p>
@@ -715,7 +747,7 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
                                         ? `${c.name} unlock at level ${c.unlockLevel}`
                                         : `${c.name}: ${c.growMinutes} focus minutes for ${c.coins} coins and ${c.xp} XP. ${c.description}`}
                                     on:click={() => plot && engine?.plantCrop(plot.id, c.id)}>
-                                    <span class="crop-icon">{locked ? '🔒' : c.icon}</span>
+                                    <span class="crop-icon">{c.icon}</span>
                                     <span class="crop-time">{locked ? `Lv ${c.unlockLevel}` : `${c.growMinutes}m`}</span>
                                 </button>
                             {/each}
@@ -724,7 +756,7 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
                     <div class="insp-actions">
                         {#if plot && crop && cropProgress(plot) >= 1}
                             <button class="primary" on:click={() => plot && harvest([plot.id])}>
-                                🧺 Harvest · {@html ICONS.coin}{crop.coins} +{crop.xp} XP
+                                Harvest · {@html ICONS.coin}{crop.coins} +{crop.xp} XP
                             </button>
                         {:else if plot}
                             <!-- nothing to buy for a plot: it grows by itself -->
@@ -733,10 +765,10 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
                                 class="primary"
                                 disabled={g.sunlight < upgrade.sunlight || g.coins < upgrade.coins}
                                 on:click={() => selected && engine?.upgradeHomesteadItem(selected.id)}>
-                                ✨ {selected.itemType === 'tree' ? 'Nurture' : 'Upgrade'} · {@html ICONS.sunlight}{upgrade.sunlight} {@html ICONS.coin}{upgrade.coins}
+                                {selected.itemType === 'tree' ? 'Nurture' : 'Upgrade'} · {@html ICONS.sunlight}{upgrade.sunlight} {@html ICONS.coin}{upgrade.coins}
                             </button>
                         {:else if upgrade?.maxed && maxLevel > 1}
-                            <span class="maxed">Fully upgraded ✨</span>
+                            <span class="maxed">Fully upgraded</span>
                         {/if}
                         {#if selected.itemType === 'tree' && !isHeart}
                             <button
@@ -746,8 +778,8 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
                                     : `Look after this tree a little each day. It grows with you and carries the ornaments you find (+${HEART_STAGES[0].sunlightPct}% Sunlight to start).`}
                                 on:click={() => selected && engine?.chooseHeartTree(selected.id)}>♥ Make this my Heart Tree</button>
                         {/if}
-                        <button on:click={() => { movingId = selected?.id ?? null; placingKey = null }}>↔ Move</button>
-                        <button on:click={() => { if (selected) engine?.stowHomesteadItem(selected.id); selectedId = null }}>📦 Stow</button>
+                        <button on:click={() => { movingId = selected?.id ?? null; placingKey = null; if (selected) cursor = { x: selected.gridX, y: selected.gridY }; focusScene() }}>Move</button>
+                        <button on:click={() => { if (selected) engine?.stowHomesteadItem(selected.id); selectedId = null }}>Stow</button>
                     </div>
                 </div>
             {/if}
@@ -760,14 +792,13 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
                 {#if inventory.length === 0}
                     <p class="empty">
                         Nothing to place yet. Every finished focus session gives you a sapling of the tree you grew, and the
-                        <!-- svelte-ignore a11y-invalid-attribute -->
-                        <a href="#" on:click|preventDefault={() => dispatch('market')}>market</a> sells buildings.
+                        <button class="link" on:click={() => dispatch('market')}>market</button> sells buildings.
                     </p>
                 {:else}
                     <div class="inv-grid">
                         {#each inventory as inv (inv.key)}
                             <div class="inv-cell">
-                                <button class="inv-item {placingKey === inv.key ? 'active' : ''}" title="Place {inv.name}" on:click={() => startPlacing(inv.key)}>
+                                <button class="inv-item {placingKey === inv.key ? 'active' : ''}" aria-pressed={placingKey === inv.key} title="Place {inv.name}" on:click={() => startPlacing(inv.key)}>
                                     <span class="inv-art">{@html inv.svg}</span>
                                     <span class="inv-count">×{inv.count}</span>
                                     <span class="inv-name">{inv.name}</span>
@@ -775,10 +806,18 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
                                 {#if inv.type === 'tree'}
                                     <button
                                         class="inv-sell"
-                                        title="Sell a spare {inv.name} sapling for {inv.price} coin{inv.price === 1 ? '' : 's'} (Shift-click sells all {inv.count})"
-                                        on:click={(e) => sell(inv, e)}>
+                                        title="Sell a spare {inv.name} sapling for {inv.price} coin{inv.price === 1 ? '' : 's'}"
+                                        on:click={() => sell(inv)}>
                                         Sell {@html ICONS.coin}{inv.price}
                                     </button>
+                                    {#if inv.count > 1}
+                                        <button
+                                            class="inv-sell"
+                                            title="Sell all {inv.count} {inv.name} saplings for {inv.price * inv.count} coins"
+                                            on:click={() => sell(inv, true)}>
+                                            Sell all
+                                        </button>
+                                    {/if}
                                 {/if}
                             </div>
                         {/each}
@@ -786,15 +825,27 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
                 {/if}
             </div>
 
+            {#if !islandId}
+                <!-- The ground is set once in a while: it sits with the land, not in the header. Named, since colour alone says nothing -->
+                <label class="land ground" title={BIOME_CONFIGS[g.activeBiome]?.description}>
+                    <span>Ground</span>
+                    <select value={g.activeBiome} on:change={(e) => selectBiome(e.currentTarget.value)}>
+                        {#each BIOME_IDS as id}
+                            {@const unlocked = g.unlockedBiomes.includes(id)}
+                            <option value={id} disabled={!unlocked}>{BIOME_CONFIGS[id].name}{unlocked ? '' : ` · level ${BIOME_UNLOCK_LEVELS[id]}`}</option>
+                        {/each}
+                    </select>
+                </label>
+            {/if}
             {#if here && islandId}
                 <div class="land">
-                    <span>🧱 {g.landSize}×{g.landSize} of island</span>
+                    <span>{g.landSize}×{g.landSize} of island</span>
                     <span class="muted">{islandNextLand ? `Grows at mastery ${islandNextLand}` : 'As large as an island gets'}</span>
                 </div>
             {/if}
             {#if nextLand}
                 <div class="land">
-                    <span>🧭 Expand to {nextLand.size}×{nextLand.size}</span>
+                    <span>Expand to {nextLand.size}×{nextLand.size}</span>
                     {#if $levelInfo.level < nextLand.unlockLevel}
                         <span class="muted">Level {nextLand.unlockLevel}</span>
                     {:else}
@@ -812,43 +863,66 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
 .pf-village {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--pf-space-2);
 }
 .village-head {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 8px;
+    gap: var(--pf-space-2);
     flex-wrap: wrap;
 }
-.biomes {
+/* Chips: the pick-one row of islands, selection shown by fill, not a glowing ring */
+.isles {
     display: flex;
-    gap: 4px;
+    gap: var(--pf-space-1);
     flex-wrap: wrap;
 }
-.biome {
+/* In the sidebar the chips scroll sideways instead of wrapping a lone chip onto its own line */
+.pf-village:not(.full) .isles { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.pf-village:not(.full) .isles::-webkit-scrollbar { display: none; }
+.isle {
+    flex: none;
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 3px 7px;
-    font-size: 0.72rem;
-    border-radius: 99px;
-    background: var(--background-secondary);
-    border: 1px solid var(--background-modifier-border);
+    gap: 6px;
+    height: auto;
+    min-height: 26px;
+    max-width: 100%;
+    padding: 2px 10px 2px 7px;
+    font-size: var(--pf-text-footnote);
+    border-radius: var(--pf-radius-pill);
+    color: var(--text-muted);
+    background: transparent;
+    border: 1px solid var(--pf-hairline);
+    box-shadow: none;
     cursor: pointer;
-    position: relative;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: background-color var(--pf-dur-fast) var(--pf-ease-out), color var(--pf-dur-fast) var(--pf-ease-out);
 }
-.biome.active {
-    border-color: var(--interactive-accent);
-    box-shadow: 0 0 0 1px var(--interactive-accent);
+.isle:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+.isle.active {
+    color: var(--text-normal);
+    font-weight: 600;
+    background: var(--pf-surface-raised);
+    border-color: var(--background-modifier-border-hover, var(--pf-hairline));
 }
-.biome.locked { opacity: 0.55; }
-.lock { font-size: 0.625rem; }
+:global(.is-mobile) .isle { min-height: 44px; }
+:global(.is-mobile) .ground select { height: 44px; }
+.ground select {
+    height: 26px;
+    padding: 0 24px 0 8px;
+    font-size: var(--pf-text-footnote);
+    border-radius: var(--pf-radius-s);
+}
 .swatch {
-    width: 12px;
-    height: 12px;
+    flex: none;
+    width: 10px;
+    height: 10px;
     border-radius: 50%;
-    border: 1px solid rgba(0, 0, 0, 0.2);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
 }
 .biome-meadow { background: linear-gradient(135deg, #93c96d, #5f9e45); }
 .biome-sakura_garden { background: linear-gradient(135deg, #f7b6d0, #b8d88e); }
@@ -858,31 +932,7 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
 .biome-coral_lagoon { background: linear-gradient(135deg, #f1dfae, #63c1bd); }
 .biome-ember_highlands { background: linear-gradient(135deg, #ff9a3d, #4a3836); }
 .biome-jade_marsh { background: linear-gradient(135deg, #a8d8c4, #3f866f); }
-.isles {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-}
-.isle {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: auto;
-    padding: 3px 9px;
-    font-size: 0.72rem;
-    border-radius: 99px;
-    cursor: pointer;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.isle.active {
-    font-weight: 700;
-    border-color: var(--interactive-accent);
-    box-shadow: 0 0 0 1px var(--interactive-accent);
-}
-.isle.far { border-style: dashed; color: var(--text-muted); }
+.isle.far { border-style: dashed; }
 .isle-title {
     display: flex;
     align-items: center;
@@ -890,20 +940,23 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
     min-width: 0;
     font-size: 0.82rem;
 }
-.isle-title .muted { font-size: 0.7rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.isle-title .muted { font-size: var(--pf-text-caption); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .village-stats {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 10px;
-    font-size: 0.72rem;
+    gap: 6px;
+    font-size: var(--pf-text-footnote);
     color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
 }
-.chip-prog { color: var(--text-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.village-stats b { color: var(--text-normal); font-weight: 600; }
+.sep { color: var(--pf-text-tertiary); }
+.chip-prog { color: var(--pf-text-tertiary); font-weight: 400; font-variant-numeric: tabular-nums; }
 .layout {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--pf-space-2);
 }
 .full .layout {
     flex-direction: row;
@@ -919,12 +972,14 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
 }
 .scene-frame {
     position: relative;
-    border-radius: 16px;
+    border-radius: var(--pf-radius-l);
     overflow: hidden;
-    border: 1px solid var(--background-modifier-border);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04), 0 8px 24px rgba(0, 0, 0, 0.12);
+    border: 1px solid var(--pf-hairline);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.1);
     touch-action: none;
 }
+.scene-frame:focus { outline: none; }
+.scene-frame:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
 .scene-frame.placing { box-shadow: 0 0 0 2px var(--interactive-accent); }
 .scene-frame.is-dragging { cursor: grabbing !important; user-select: none; }
 .scene-frame.is-dragging :global(.pf-hit),
@@ -1006,22 +1061,7 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
     transform: rotate(-28deg);
 }
 
-.pf-stash-sparkle {
-    position: absolute;
-    top: -6px;
-    right: -6px;
-    font-size: 0.75rem;
-    opacity: 0;
-    pointer-events: none;
-    transform: scale(0.5);
-    transition: all 0.2s ease;
-}
-
-.pf-stash-target.hover .pf-stash-sparkle {
-    opacity: 1;
-    transform: scale(1.2) translateY(-2px);
-    animation: pf-sparkle-float 0.8s ease-in-out infinite alternate;
-}
+.pf-stash-target:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
 
 .pf-stash-label {
     display: flex;
@@ -1055,11 +1095,6 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
 @keyframes pf-stash-wobble {
     0% { transform: scale(1.18) rotate(-4deg); }
     100% { transform: scale(1.22) rotate(2deg); }
-}
-
-@keyframes pf-sparkle-float {
-    0% { transform: scale(1.1) translateY(0); }
-    100% { transform: scale(1.3) translateY(-4px); }
 }
 
 @keyframes pf-text-pulse {
@@ -1116,7 +1151,7 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
     top: 2px;
     right: 2px;
     padding: 1px 5px;
-    font-size: 0.65rem;
+    font-size: var(--pf-text-caption);
     font-weight: 800;
     border-radius: 99px;
     background: #ffc107;
@@ -1286,16 +1321,20 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
     70% { opacity: 1; }
     100% { opacity: 0; translate: 0 -34px; }
 }
+/* The one action in the header: accent-filled, like the badge on the Village tab that points here */
 .harvest-all {
-    height: auto;
-    padding: 2px 9px;
-    font-size: 0.72rem;
-    font-weight: 700;
-    border-radius: 99px;
-    color: #4a2d00;
-    background: #ffc94a;
+    height: 24px;
+    padding: 0 10px;
+    font-size: var(--pf-text-footnote);
+    font-weight: 600;
+    border-radius: var(--pf-radius-pill);
+    color: var(--text-on-accent);
+    background: var(--interactive-accent);
+    box-shadow: none;
     cursor: pointer;
 }
+.harvest-all:hover { background: var(--interactive-accent-hover, var(--interactive-accent)); }
+:global(.is-mobile) .harvest-all { height: 44px; padding: 0 16px; }
 .crop-bar {
     height: 5px;
     margin-top: 5px;
@@ -1329,9 +1368,10 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
     cursor: pointer;
 }
 .crop.active { border-color: var(--interactive-accent); box-shadow: 0 0 0 1px var(--interactive-accent); }
-.crop:disabled { opacity: 0.5; cursor: default; }
+.crop:disabled { cursor: default; }
+.crop:disabled .crop-icon { opacity: 0.4; filter: grayscale(1); }
 .crop-icon { font-size: 1.05rem; line-height: 1.2; }
-.crop-time { font-size: 0.62rem; color: var(--text-muted); }
+.crop-time { font-size: var(--pf-text-caption); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .mode-banner {
     position: absolute;
     left: 8px;
@@ -1342,28 +1382,27 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
     justify-content: space-between;
     gap: 8px;
     padding: 6px 10px;
-    border-radius: 10px;
-    font-size: 0.75rem;
+    border-radius: var(--pf-radius-m);
+    font-size: var(--pf-text-footnote);
     background: rgba(20, 24, 22, 0.78);
     color: #fff;
     backdrop-filter: blur(4px);
 }
 .mode-banner button {
-    font-size: 0.72rem;
+    font-size: var(--pf-text-footnote);
     padding: 2px 10px;
 }
 .side {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--pf-space-2);
 }
 .inspector, .inventory, .land {
-    border-radius: 12px;
-    padding: 10px;
-    background: var(--background-secondary);
-    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--pf-radius-l);
+    padding: var(--pf-space-3);
+    background: var(--pf-surface-raised);
+    border: 1px solid var(--pf-hairline);
 }
-.inspector { border-color: var(--interactive-accent); }
 .insp-head {
     display: flex;
     gap: 10px;
@@ -1375,9 +1414,9 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
 }
 .insp-art :global(svg) { width: 100%; height: 100%; }
 .insp-info h4 { margin: 0 0 2px; font-size: 0.9rem; }
-.stars { color: #ffc107; font-size: 0.8rem; letter-spacing: 1px; }
+.stars { color: var(--pomodoro-forest-coin); font-size: var(--pf-text-sub); letter-spacing: 1px; }
 .stars .dim { color: var(--background-modifier-border); }
-.perk { margin: 4px 0 0; font-size: 0.72rem; color: #e39b2d; font-weight: 600; }
+.perk { margin: 4px 0 0; font-size: var(--pf-text-footnote); color: var(--text-normal); font-weight: 500; line-height: 1.35; }
 .perk.next { color: var(--text-muted); font-weight: 400; }
 .insp-actions {
     display: flex;
@@ -1385,33 +1424,46 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
     gap: 6px;
     margin-top: 10px;
 }
-.insp-actions button { font-size: 0.74rem; padding: 4px 9px; }
+.insp-actions button { font-size: var(--pf-text-footnote); padding: 4px 12px; }
 .insp-actions .primary {
     flex: 1 1 100%;
     background: var(--interactive-accent);
     color: var(--text-on-accent);
 }
 .insp-actions .primary:disabled { opacity: 0.5; }
-.maxed { flex: 1 1 100%; font-size: 0.75rem; color: #ffb300; font-weight: 700; }
+.maxed { flex: 1 1 100%; font-size: var(--pf-text-footnote); color: var(--text-muted); font-weight: 600; }
 .insp-actions .heart-pick {
     flex: 1 1 100%;
-    color: #4f7f37;
-    border: 1px solid rgba(122, 170, 96, 0.6);
-    background: rgba(140, 200, 103, 0.1);
+    border: 1px solid color-mix(in srgb, var(--pf-growth) 45%, transparent);
+    background: color-mix(in srgb, var(--pf-growth) 10%, transparent);
 }
 .inv-head {
     display: flex;
     justify-content: space-between;
-    font-size: 0.78rem;
-    font-weight: 700;
-    margin-bottom: 8px;
+    align-items: baseline;
+    font-size: var(--pf-text-sub);
+    font-weight: 600;
+    margin-bottom: var(--pf-space-2);
 }
-.muted { color: var(--text-muted); font-weight: 400; font-size: 0.72rem; }
-.empty { margin: 0; font-size: 0.74rem; color: var(--text-muted); line-height: 1.4; }
+.muted { color: var(--text-muted); font-weight: 400; font-size: var(--pf-text-footnote); font-variant-numeric: tabular-nums; }
+.empty { margin: 0; font-size: var(--pf-text-footnote); color: var(--text-muted); line-height: 1.4; }
+.link {
+    display: inline;
+    height: auto;
+    padding: 0;
+    border: none;
+    box-shadow: none;
+    background: none;
+    font: inherit;
+    color: var(--text-accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
 .inv-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
-    gap: 6px;
+    grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+    gap: var(--pf-space-2);
 }
 .inv-cell { display: flex; flex-direction: column; gap: 3px; }
 .inv-sell {
@@ -1421,12 +1473,15 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
     gap: 2px;
     height: auto;
     padding: 2px 4px;
-    font-size: 0.62rem;
-    font-weight: 700;
-    border-radius: 8px;
+    font-size: var(--pf-text-caption);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    border-radius: var(--pf-radius-s);
     cursor: pointer;
 }
 .inv-sell :global(svg) { width: 11px; height: 11px; }
+/* Sell and Sell all stack 3px apart, so overlapping invisible hit areas would be ambiguous: real 44pt height on touch */
+:global(body.is-mobile) .inv-sell { min-height: 44px; }
 .inv-item {
     position: relative;
     display: flex;
@@ -1435,12 +1490,14 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
     gap: 2px;
     height: auto;
     padding: 6px 4px 4px;
-    border-radius: 10px;
+    border-radius: var(--pf-radius-m);
     background: var(--background-primary);
-    border: 1px solid var(--background-modifier-border);
+    border: 1px solid var(--pf-hairline);
+    box-shadow: none;
     cursor: pointer;
+    transition: border-color var(--pf-dur-fast) var(--pf-ease-out);
 }
-.inv-item:hover { border-color: var(--interactive-accent); transform: translateY(-1px); }
+.inv-item:hover { border-color: var(--background-modifier-border-hover, var(--interactive-accent)); }
 .inv-item.active { border-color: var(--interactive-accent); box-shadow: 0 0 0 2px var(--interactive-accent); }
 .inv-art { width: 38px; height: 38px; }
 .inv-art :global(svg) { width: 100%; height: 100%; }
@@ -1448,8 +1505,9 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
     position: absolute;
     top: 3px;
     right: 5px;
-    font-size: 0.65rem;
-    font-weight: 800;
+    font-size: var(--pf-text-caption);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
     color: var(--text-muted);
 }
 /* Up to two lines, so "Cherry Blossom" or "Stone Lantern" reads whole in a narrow cell */
@@ -1460,7 +1518,7 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
     max-width: 100%;
     min-height: 2.4em;
     overflow: hidden;
-    font-size: 0.62rem;
+    font-size: var(--pf-text-caption);
     line-height: 1.2;
     text-align: center;
     overflow-wrap: break-word;
@@ -1470,8 +1528,8 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
     display: flex;
     justify-content: space-between;
     align-items: center;
-    font-size: 0.75rem;
+    font-size: var(--pf-text-footnote);
 }
-.land button { font-size: 0.72rem; padding: 3px 8px; }
+.land button { font-size: var(--pf-text-footnote); padding: 3px 8px; font-variant-numeric: tabular-nums; }
 .insp-actions .primary :global(svg), .land button :global(svg) { width: 13px; height: 13px; vertical-align: -2px; }
 </style>

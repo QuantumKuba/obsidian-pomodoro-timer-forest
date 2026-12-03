@@ -85,7 +85,7 @@ setPlugin({
 } as any)
 
 const harvest: RewardEvent = {
-    id: 'h1', kind: 'harvest', at: 0, title: 'Cherry Blossom fully grown!', subtitle: 'Write chapter 3 draft',
+    id: 'h1', kind: 'harvest', at: 0, title: 'Cherry Blossom fully grown', subtitle: 'Write chapter 3 draft',
     speciesId: 'sakura', sunlight: 84, coins: 7, xp: 74,
     lines: [
         { label: '25m of focus', sunlight: 30, coins: 2, xp: 25 },
@@ -113,7 +113,7 @@ const request: RewardEvent = {
     ],
 }
 const levelup: RewardEvent = {
-    id: 'l1', kind: 'levelup', at: 0, title: 'Your village grew!', subtitle: 'New things to discover:', levelUp: 14,
+    id: 'l1', kind: 'levelup', at: 0, title: 'Level 14', subtitle: 'Now unlocked', levelUp: 14,
     sunlight: 350, coins: 42, xp: 0,
     lines: [{ label: '🌳 Celestial Gold Tree in the nursery' }, { label: '🧭 Land expansion to 8×8' }],
 }
@@ -133,7 +133,9 @@ const cloneTimer = (elapsed: number, running: boolean, inSession: boolean) => {
     const count = 25 * 60_000
     const left = count - elapsed
     const human = `${String(Math.floor(left / 60000)).padStart(2, '0')} : ${String(Math.floor((left % 60000) / 1000)).padStart(2, '0')}`
-    return readable({ count, elapsed, running, inSession, mode: 'WORK', remained: { millis: left, human }, finished: false } as any)
+    return readable({ count, elapsed, running, inSession, mode: 'WORK', remained: { millis: left, human }, finished: false,
+        // ?note=extend|checkin shows one of the timer's banners
+        extendOffered: q.get('note') === 'extend', checkInPending: q.get('note') === 'checkin' } as any)
 }
 
 const SIDEBAR_CARDS: Record<string, RewardEvent> = { 'sidebar-reward': harvest, 'sidebar-levelup': levelup, 'sidebar-rank': rank, 'sidebar-request': request }
@@ -145,6 +147,13 @@ if (MARKETING_SCENES.includes(scene)) {
     activePlantStore.set({ speciesId: 'sakura', startTime: 0, totalDurationMillis: 25 * 60000, currentStage: 'sapling', progressRatio: ratio, taskText: 'Write chapter 3 draft' })
     if (SIDEBAR_CARDS[scene]) { activePlantStore.set(null); rewardEvents.set([SIDEBAR_CARDS[scene]]) }
     const idle = scene !== 'sidebar'
+    // The plugin's shared tokens, plus ?theme=light and ?mobile=1 (what Obsidian sets on a phone)
+    document.head.appendChild(Object.assign(document.createElement('style'), { textContent: STYLES_CSS }))
+    if (q.get('theme') === 'light') {
+        document.body.classList.add('theme-light')
+        document.head.appendChild(Object.assign(document.createElement('style'), { textContent: LIGHT_THEME }))
+    }
+    if (q.get('mobile') === '1') document.body.classList.add('is-mobile', 'is-phone')
     new TimerViewComponent({
         target: app,
         props: { timer: cloneTimer(idle ? 0 : ratio * 25 * 60000, !idle, !idle) as any, tasks: NO_TASKS, tracker: NO_TRACKER, render: () => {} },
@@ -166,6 +175,12 @@ if (MARKETING_SCENES.includes(scene)) {
     rewardEvents.set([])
     mountBoard(app, q, g, rewardEvents)
 } else {
+    // The shared --pf-* tokens live in styles.css; ?theme=light as in the other scenes
+    document.head.appendChild(Object.assign(document.createElement('style'), { textContent: STYLES_CSS }))
+    if (q.get('theme') === 'light') {
+        document.body.classList.add('theme-light')
+        document.head.appendChild(Object.assign(document.createElement('style'), { textContent: LIGHT_THEME }))
+    }
     const full = scene === 'homestead'
     if (scene === 'homestead') rewardEvents.set([])
     new ForestComponent({ target: app, props: { full, activeTab: (q.get('tab') as any) || 'village' } })
@@ -196,6 +211,7 @@ function mountTasks() {
             button,input,select{color:var(--text-normal)} input{background:var(--background-modifier-form-field);border:1px solid var(--background-modifier-border)}`,
         }))
     }
+    if (q.get('mobile') === '1') document.body.classList.add('is-mobile', 'is-phone')
     // Obsidian adds these to every element
     ;(HTMLElement.prototype as any).empty = function () { this.textContent = '' }
     settings.update((s) => ({ ...s, enableTaskTracking: q.get('tracking') === '1' }))

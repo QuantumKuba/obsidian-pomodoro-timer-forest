@@ -1,13 +1,14 @@
 <script lang="ts">
 import { onDestroy } from 'svelte'
-import { fly, scale, fade } from 'svelte/transition'
-import { backOut } from 'svelte/easing'
+import { fly, fade } from 'svelte/transition'
+import { cubicOut } from 'svelte/easing'
 import { pluginInstance } from '../stores'
 import { SPECIES_SVGS, GROWTH_STAGE_SVGS, ICONS, BUILDING_SVGS, VILLAGER_SVGS, TREASURE_SVGS, growthSvg } from '../assets/floraAssets'
 import { getResident } from '../services/Neighbours'
 import { islandIconSvg } from '../render/ArchipelagoMap'
 import type { RewardEvent } from '../types/forest'
 import { writable } from 'svelte/store'
+import Icon from '../tasks/Icon.svelte'
 
 const events = pluginInstance?.forestEngine?.rewardEvents ?? writable<RewardEvent[]>([])
 
@@ -16,21 +17,22 @@ export let hide: (e: RewardEvent) => boolean = () => false
 
 /** Small things get a passing toast; everything else gets a card. */
 const isToast = (e: RewardEvent) => e.kind === 'task' || e.kind === 'break' || e.kind === 'crop' || !!e.minor
-const TOAST_ICONS: Record<string, string> = { task: '✅', break: '🍵', crop: '🧺', treasure: '✨', heart: '🌳', island: '🏝️' }
+const TOAST_ICONS = { task: 'check-circle', break: 'coffee', crop: 'sprout', treasure: 'sparkles', heart: 'tree', island: 'map' } as const
+const toastIcon = (kind: string) => TOAST_ICONS[kind as keyof typeof TOAST_ICONS] ?? 'sparkles'
+
+// Reduce Motion: Svelte's JS transitions don't see the CSS media query, so they fade instead of flying or scaling
+const calm = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 $: small = $events.filter((e) => isToast(e) && !hide(e)).slice(-3)
 $: card = $events.find((e) => !isToast(e))
 
+// Toasts pass on their own; a card stays until it is dismissed, so nobody misses it
 const timers = new Map<string, number>()
-// `card` is listed so a queued card starts its timer once it becomes visible
-$: card, $events.forEach(schedule)
+$: $events.forEach(schedule)
 
 function schedule(e: RewardEvent) {
-    if (timers.has(e.id)) return
-    const ms = isToast(e) ? 3800 : e.kind === 'levelup' || e.kind === 'chest' ? 12000 : e.kind === 'rank' || e.kind === 'island' ? 16000 : 9000
-    // Cards wait their turn: the clock only starts once the card is on screen
-    if (!isToast(e) && card?.id !== e.id) return
-    timers.set(e.id, window.setTimeout(() => dismiss(e.id), ms))
+    if (!isToast(e) || timers.has(e.id)) return
+    timers.set(e.id, window.setTimeout(() => dismiss(e.id), 3800))
 }
 
 function dismiss(id: string) {
@@ -41,6 +43,41 @@ function dismiss(id: string) {
 }
 
 onDestroy(() => timers.forEach((t) => window.clearTimeout(t)))
+
+// One id per instance: the sidebar, the village and a board can each show this component
+const titleId = `pf-card-title-${Math.random().toString(36).slice(2, 8)}`
+
+/** Counts a total up from 0, so the reward lands rather than just appears. */
+function countUp(node: HTMLElement, to: number) {
+    if (calm || !to) return
+    const start = performance.now()
+    let frame = 0
+    const tick = (now: number) => {
+        const t = Math.min(1, (now - start) / 700)
+        node.textContent = String(Math.round(to * cubicOut(t)))
+        if (t < 1) frame = requestAnimationFrame(tick)
+    }
+    node.textContent = '0'
+    frame = requestAnimationFrame(tick)
+    return { destroy: () => cancelAnimationFrame(frame) }
+}
+
+// Toasts, cards and ledger lines have their own icons and art; a leading emoji only repeats them
+const plainLabel = (label: string) => label.replace(/^(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F?)\s+/u, '')
+
+/** The title of a card that could not take focus, so it is announced instead. */
+let unfocusedCard = ''
+
+/**
+ * Focuses the card's button unless the person is busy elsewhere (typing in a note, say):
+ * a card that finishes a quest must not swallow their next keystrokes.
+ */
+function takeFocus(button: HTMLElement, title: string) {
+    const active = document.activeElement
+    const idle = !active || active === document.body || !!button.closest('.workspace-leaf-content')?.contains(active)
+    if (idle) button.focus()
+    unfocusedCard = idle ? '' : plainLabel(title)
+}
 
 function art(e: RewardEvent): string {
     if (e.kind === 'wither') return GROWTH_STAGE_SVGS.withered
@@ -55,7 +92,7 @@ function art(e: RewardEvent): string {
         const resident = e.residentId ? getResident(e.residentId) : undefined
         return resident ? VILLAGER_SVGS[resident.variant % VILLAGER_SVGS.length] : ICONS.star
     }
-    if (e.kind === 'levelup' || e.kind === 'achievement' || e.kind === 'quest') return ICONS.star
+    if (e.kind === 'achievement' || e.kind === 'quest') return ICONS.star
     return ICONS.sapling
 }
 
@@ -63,15 +100,22 @@ function art(e: RewardEvent): string {
 function amounts(l: { sunlight?: number; coins?: number; xp?: number }): string {
     return [l.sunlight ? `+${l.sunlight}${ICONS.sunlight}` : '', l.coins ? `+${l.coins}${ICONS.coin}` : '', l.xp ? `+${l.xp} XP` : ''].filter(Boolean).join(' ')
 }
+/** The same amounts in words, for screen readers (the drawn icons have no text). */
+function spoken(l: { sunlight?: number; coins?: number; xp?: number }): string {
+    return [l.sunlight ? `${l.sunlight} sunlight` : '', l.coins ? `${l.coins} coins` : '', l.xp ? `${l.xp} XP` : ''].filter(Boolean).join(', ')
+}
 </script>
 
-<div class="pf-toasts">
+<!-- One polite live region for the toasts; a card is a dialog and takes focus, so it is read from there -->
+<div class="pf-toasts" role="status" aria-live="polite">
+    {#if unfocusedCard}<span class="pf-sr-only">{unfocusedCard}</span>{/if}
     {#each small as e (e.id)}
         <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-static-element-interactions -->
-        <div class="toast {e.kind}" in:fly={{ y: -12, duration: 250 }} out:fade={{ duration: 200 }} on:click={() => dismiss(e.id)}>
-            <span class="t-icon">{TOAST_ICONS[e.kind]}</span>
-            <span class="t-text">{e.title}</span>
-            <span class="t-amt">{@html amounts(e)}</span>
+        <div class="toast {e.kind}" in:fly={{ y: calm ? 0 : -8, duration: calm ? 150 : 220 }} out:fade={{ duration: 160 }} on:click={() => dismiss(e.id)}>
+            <span class="t-icon"><Icon name={toastIcon(e.kind)} size={14} /></span>
+            <span class="t-text">{plainLabel(e.title)}</span>
+            <span class="t-amt" aria-hidden="true">{@html amounts(e)}</span>
+            <span class="pf-sr-only">{spoken(e)}</span>
         </div>
     {/each}
 </div>
@@ -79,32 +123,41 @@ function amounts(l: { sunlight?: number; coins?: number; xp?: number }): string 
 {#if card}
     {#key card.id}
         <div class="pf-card-wrap" transition:fade={{ duration: 180 }}>
-            <div class="pf-card {card.kind}" in:scale={{ start: 0.7, duration: 420, easing: backOut }}>
-                {#if card.kind !== 'wither'}<div class="rays"></div>{/if}
+            <!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
+            <div
+                class="pf-card {card.kind}"
+                role="dialog"
+                aria-labelledby={titleId}
+                in:fly={{ y: calm ? 0 : 12, duration: calm ? 180 : 260, easing: cubicOut }}
+                on:keydown={(e) => e.key === 'Escape' && (e.stopPropagation(), dismiss(card?.id ?? ''))}
+            >
+                {#if card.levelUp}
+                    <div class="lvl-badge" aria-hidden="true">{card.levelUp}</div>
+                {:else}
                 <div class="art {card.kind === 'harvest' || card.kind === 'early' || card.kind === 'rank' || card.kind === 'heart' || card.kind === 'treasure' || card.kind === 'island' ? 'grow' : ''} {card.kind === 'request' ? 'person' : ''} {card.kind === 'treasure' ? 'find' : ''}">{@html art(card)}</div>
-                {#if card.levelUp}<div class="lvl-num">Level {card.levelUp}</div>{/if}
+                {/if}
                 {#if card.rank}<div class="rank-eyebrow">Village Charter</div><div class="rank-name">{card.rank}</div>{/if}
                 {#if card.kind === 'treasure'}<div class="rank-eyebrow">Only from missions</div>{/if}
                 {#if card.kind === 'heart'}<div class="rank-eyebrow heart-eyebrow">Heart Tree</div>{/if}
                 {#if card.kind === 'island'}<div class="rank-eyebrow">The archipelago</div>{/if}
-                <h3>{card.title}</h3>
+                <h3 id={titleId}>{plainLabel(card.title)}</h3>
                 {#if card.subtitle}<p class="sub">{card.subtitle}</p>{/if}
                 {#if card.sunlight || card.coins || card.xp}
                     <div class="totals">
-                        {#if card.sunlight}<span class="tot sun">+{card.sunlight} {@html ICONS.sunlight}</span>{/if}
-                        {#if card.coins}<span class="tot coin">+{card.coins} {@html ICONS.coin}</span>{/if}
-                        {#if card.xp}<span class="tot xp">+{card.xp} XP</span>{/if}
+                        {#if card.sunlight}<span class="tot">+<span use:countUp={card.sunlight}>{card.sunlight}</span> {@html ICONS.sunlight}<span class="pf-sr-only">sunlight</span></span>{/if}
+                        {#if card.coins}<span class="tot">+<span use:countUp={card.coins}>{card.coins}</span> {@html ICONS.coin}<span class="pf-sr-only">coins</span></span>{/if}
+                        {#if card.xp}<span class="tot">+<span use:countUp={card.xp}>{card.xp}</span> XP</span>{/if}
                     </div>
                 {/if}
                 {#if card.lines.length}
                     <ul class="lines">
                         {#each card.lines as l, i}
-                            <li style="animation-delay:{150 + i * 90}ms"><span>{l.label}</span><em>{@html amounts(l)}</em></li>
+                            <li style="animation-delay:{150 + i * 90}ms"><span>{plainLabel(l.label)}</span><em>{@html amounts(l)}</em></li>
                         {/each}
                     </ul>
                 {/if}
-                <button class="ok" on:click={() => dismiss(card?.id ?? '')}>
-                    {card.kind === 'wither' ? 'Plant another seed' : card.kind === 'levelup' ? 'Wonderful!' : card.kind === 'rank' || card.kind === 'island' ? 'Onward' : card.kind === 'request' ? 'You’re welcome' : 'Lovely'}
+                <button class="ok" use:takeFocus={card.title} on:click={() => dismiss(card?.id ?? '')}>
+                    {card.kind === 'wither' ? 'Plant another seed' : 'Continue'}
                 </button>
             </div>
         </div>
@@ -128,14 +181,17 @@ function amounts(l: { sunlight?: number; coins?: number; xp?: number }): string 
     cursor: pointer;
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
-    border-radius: 10px;
-    font-size: 0.75rem;
+    gap: var(--pf-space-2);
+    padding: 7px 12px;
+    border-radius: var(--pf-radius-m);
+    font-size: var(--pf-text-footnote);
     background: var(--background-primary);
-    border: 1px solid var(--background-modifier-border);
+    border: 1px solid var(--pf-hairline);
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
 }
+.t-icon { display: inline-flex; color: var(--pf-growth, var(--color-green)); }
+.toast.break .t-icon, .toast.island .t-icon { color: var(--color-blue, var(--text-accent)); }
+.toast.treasure .t-icon { color: var(--pomodoro-forest-coin, #e0a800); }
 .t-text {
     flex: 1;
     white-space: nowrap;
@@ -143,7 +199,7 @@ function amounts(l: { sunlight?: number; coins?: number; xp?: number }): string 
     text-overflow: ellipsis;
     color: var(--text-muted);
     text-decoration: line-through;
-    text-decoration-color: rgba(102, 187, 106, 0.7);
+    text-decoration-color: color-mix(in srgb, var(--pf-growth, var(--color-green)) 70%, transparent);
 }
 .toast.break .t-text, .toast.crop .t-text, .toast.treasure .t-text, .toast.heart .t-text { text-decoration: none; }
 .t-amt :global(svg), .lines em :global(svg), .tot :global(svg) {
@@ -153,7 +209,8 @@ function amounts(l: { sunlight?: number; coins?: number; xp?: number }): string 
 }
 .t-amt {
     font-weight: 700;
-    color: #e0a800;
+    font-variant-numeric: tabular-nums;
+    color: var(--pomodoro-forest-coin, #e0a800);
     white-space: nowrap;
 }
 .pf-card-wrap {
@@ -178,12 +235,6 @@ function amounts(l: { sunlight?: number; coins?: number; xp?: number }): string 
     border: 1px solid var(--background-modifier-border);
     box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
 }
-.pf-card.levelup, .pf-card.chest { border-color: #ffc94a; }
-.pf-card.achievement { border-color: #b39ddb; }
-.pf-card.rank { border-color: #c9a25a; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35), inset 0 0 0 3px rgba(201, 162, 90, 0.18); }
-.pf-card.request { border-color: rgba(232, 128, 140, 0.7); }
-.pf-card.treasure { border-color: #e8c27a; }
-.pf-card.heart { border-color: rgba(122, 170, 96, 0.75); }
 .art.find { width: 64px; height: 64px; filter: drop-shadow(0 4px 10px rgba(255, 214, 120, 0.55)); }
 .heart-eyebrow { color: color-mix(in srgb, #6f9a50 60%, var(--text-normal)); }
 .art.person { width: 64px; height: 96px; }
@@ -204,20 +255,6 @@ function amounts(l: { sunlight?: number; coins?: number; xp?: number }): string 
     background-clip: text;
     color: transparent;
 }
-.rays {
-    position: absolute;
-    top: -120px;
-    left: 50%;
-    width: 300px;
-    height: 300px;
-    margin-left: -150px;
-    background: repeating-conic-gradient(from 0deg, rgba(255, 213, 79, 0.16) 0 12deg, transparent 12deg 24deg);
-    border-radius: 50%;
-    -webkit-mask-image: radial-gradient(circle, #000 35%, transparent 70%);
-    mask-image: radial-gradient(circle, #000 35%, transparent 70%);
-    animation: pf-rays 14s linear infinite;
-    pointer-events: none;
-}
 .art {
     position: relative;
     width: 96px;
@@ -225,15 +262,21 @@ function amounts(l: { sunlight?: number; coins?: number; xp?: number }): string 
     margin: 0 auto 4px;
 }
 .art :global(svg) { width: 100%; height: 100%; }
-.art.grow { animation: pf-pop 0.7s cubic-bezier(0.3, 1.6, 0.5, 1) both; transform-origin: 50% 88%; }
-.lvl-num {
-    position: relative;
-    font-size: 1.6rem;
-    font-weight: 900;
-    background: linear-gradient(180deg, #ffe082, #ff8f00);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+.art.grow { animation: pf-grow 520ms var(--pf-ease-out) both; transform-origin: 50% 92%; }
+/* The HUD's level badge, larger */
+.lvl-badge {
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    margin: 4px auto 8px;
+    border-radius: 50%;
+    font-weight: 800;
+    font-size: 1.5rem;
+    font-variant-numeric: tabular-nums;
+    color: #3b2a07;
+    background: radial-gradient(circle at 35% 30%, #fff1b8, #ffc94a 55%, #e19b16);
+    box-shadow: 0 0 0 4px rgba(255, 201, 74, 0.25);
 }
 h3 {
     position: relative;
@@ -258,12 +301,10 @@ h3 {
     font-size: 0.95rem;
     padding: 3px 9px;
     border-radius: 99px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-normal);
     background: var(--background-secondary);
-    animation: pf-bump 0.5s 0.25s both;
 }
-.tot.sun { color: #f57c00; }
-.tot.coin { color: #c79100; }
-.tot.xp { color: #8e6bd8; }
 .lines {
     position: relative;
     list-style: none;
@@ -297,8 +338,12 @@ h3 {
     color: var(--text-on-accent);
     cursor: pointer;
 }
-@keyframes pf-rays { to { transform: rotate(360deg); } }
-@keyframes pf-pop { from { transform: scale(0.2); } to { transform: scale(1); } }
-@keyframes pf-bump { 0% { transform: scale(0.6); opacity: 0; } 70% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); } }
+/* Reduce Motion: the art doesn't grow; the line items still fade in */
+@media (prefers-reduced-motion: reduce) {
+    .art.grow { animation: none; }
+    .lines li { animation-name: pf-fade-in; }
+}
+@keyframes pf-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pf-grow { from { transform: scale(0.8, 0.55); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes pf-line-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 </style>

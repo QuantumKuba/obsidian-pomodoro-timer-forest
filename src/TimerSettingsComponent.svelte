@@ -1,78 +1,67 @@
 <script lang="ts">
 import { settings } from 'stores'
 
-const updateWorkLen = (e: Event) => {
+const updateLen = (key: 'workLen' | 'breakLen', min: number) => (e: Event) => {
     const target = e.target as HTMLInputElement
     const value = parseInt(target.value)
     settings.update((s) => {
-        if (value >= 1) {
-            s.workLen = value
+        if (value >= min) {
+            s[key] = value
         }
-        target.value = s.workLen.toString()
+        target.value = s[key].toString()
         return s
     })
 }
 
-const updateBreakLen = (e: Event) => {
-    const target = e.target as HTMLInputElement
-    const value = parseInt(target.value)
+type Flag = 'autostart' | 'notificationSound' | 'logFocused'
+const FLAGS: { key: Flag; label: string }[] = [
+    { key: 'autostart', label: 'Auto-start next session' },
+    { key: 'notificationSound', label: 'Notification sound' },
+    { key: 'logFocused', label: "Log to the focused task's note" },
+]
+// Every click in the row (the label, the switch or a key press on the checkbox) arrives here once;
+// cancelling it stops the checkbox and the label toggling a second time
+const flip = (key: Flag) => (e: MouseEvent) => {
+    e.preventDefault()
     settings.update((s) => {
-        if (value >= 0) {
-            s.breakLen = value
-        }
-        target.value = s.workLen.toString()
+        s[key] = !s[key]
         return s
     })
 }
 </script>
 
+<!-- Each row is a <label>, so the whole row is the hit target for its control -->
 <div class="pomodoro-settings-wrapper">
     <div class="pomodoro-settings-list">
-        <div class="pomodoro-settings-item">
-            <div class="pomodoro-settings-label">Work</div>
-            <div class="pomodoro-settings-control">
-                <input
-                    value={$settings.workLen}
-                    on:change={updateWorkLen}
-                    min="1"
-                    type="number"
-                />
-            </div>
-        </div>
-        <div class="pomodoro-settings-item">
-            <div class="pomodoro-settings-label">Break</div>
-            <div class="pomodoro-settings-control">
-                <input
-                    value={$settings.breakLen}
-                    on:change={updateBreakLen}
-                    min="0"
-                    type="number"
-                />
-            </div>
-        </div>
-        <div class="pomodoro-settings-item">
-            <div class="pomodoro-settings-label">Auto-start</div>
-            <div class="pomodoro-settings-control">
-                <input type="checkbox" bind:checked={$settings.autostart} />
-            </div>
-        </div>
-        <div class="pomodoro-settings-item">
-            <div class="pomodoro-settings-label">Notification Sound</div>
-            <div class="pomodoro-settings-control">
-                <input
-                    type="checkbox"
-                    bind:checked={$settings.notificationSound}
-                />
-            </div>
-        </div>
-        <div class="pomodoro-settings-item">
-            <div class="pomodoro-settings-label">
-                Prefer Saving to Task File
-            </div>
-            <div class="pomodoro-settings-control">
-                <input type="checkbox" bind:checked={$settings.logFocused} />
-            </div>
-        </div>
+        <label class="pomodoro-settings-item">
+            <span class="pomodoro-settings-label">Focus (minutes)</span>
+            <input
+                value={$settings.workLen}
+                on:change={updateLen('workLen', 1)}
+                min="1"
+                type="number"
+                inputmode="numeric"
+            />
+        </label>
+        <label class="pomodoro-settings-item">
+            <span class="pomodoro-settings-label">Break (minutes)</span>
+            <input
+                value={$settings.breakLen}
+                on:change={updateLen('breakLen', 0)}
+                min="0"
+                type="number"
+                inputmode="numeric"
+            />
+        </label>
+        {#each FLAGS as f (f.key)}
+            <label class="pomodoro-settings-item">
+                <span class="pomodoro-settings-label">{f.label}</span>
+                <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-static-element-interactions -->
+                <div class="checkbox-container" class:is-enabled={$settings[f.key]} on:click={flip(f.key)}>
+                    <input type="checkbox" checked={$settings[f.key]} />
+                </div>
+            </label>
+        {/each}
     </div>
 </div>
 
@@ -84,40 +73,54 @@ const updateBreakLen = (e: Event) => {
 }
 
 .pomodoro-settings-wrapper {
-    border: 1px solid var(--background-modifier-border);
-    border-radius: 5px;
+    border: 1px solid var(--pf-hairline);
+    border-radius: var(--pf-radius-m);
+    overflow: hidden;
 }
 
 .pomodoro-settings-item {
     display: flex;
-    font-size: 0.8rem;
+    gap: var(--pf-space-3);
+    font-size: var(--pf-text-sub);
     align-items: center;
     justify-content: space-between;
-    height: 2rem;
-    padding: 0.5rem 1rem;
+    min-height: 36px;
+    padding: var(--pf-space-1) var(--pf-space-4);
+    cursor: pointer;
+}
+
+/* Touch: rows meet the 44pt minimum hit target */
+:global(.is-mobile) .pomodoro-settings-item {
+    min-height: 44px;
 }
 
 .pomodoro-settings-item + .pomodoro-settings-item {
-    border-top: 1px solid var(--background-modifier-border);
+    border-top: 1px solid var(--pf-hairline);
 }
 
 .pomodoro-settings-item input[type='number'] {
-    /* width: 100%; */
-    font-size: 0.8rem;
-    border: none;
-    border-radius: 0;
-    height: 0.8rem;
+    width: 5em;
+    font-size: inherit;
+    font-variant-numeric: tabular-nums;
+    border: 1px solid var(--pf-hairline);
+    border-radius: var(--pf-radius-s);
     text-align: end;
-    background: transparent;
-}
-
-.pomodoro-settings-item input[type='number']:active {
-    border: none;
+    background: var(--background-modifier-form-field);
     box-shadow: none;
 }
 
-.pomodoro-settings-item input[type='number']:focus {
-    border: none;
-    box-shadow: none;
+/* Obsidian's switch hides its checkbox, so show the keyboard focus on the switch */
+.checkbox-container:has(input:focus-visible) {
+    outline: 2px solid var(--background-modifier-border-focus);
+    outline-offset: 2px;
+}
+
+/* 16px stops iOS from zooming the page when the field gets focus */
+:global(.is-mobile) .pomodoro-settings-item input[type='number'] {
+    font-size: 16px;
+}
+
+.pomodoro-settings-item input[type='number']:focus-visible {
+    box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
 }
 </style>
