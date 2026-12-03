@@ -59,6 +59,27 @@ export function locateTaskLine(
     return search(false)
 }
 
+/**
+ * Makes sure the task's line ends in a block id, adding `newId` (` ^abcd`) when it has none.
+ * Edits `lines` in place and returns the block id the line now has, or '' when the task is gone.
+ */
+export function ensureBlockIdLine(
+    lines: string[],
+    task: TaskIdentity,
+    format: TaskFormat,
+    newId: string,
+): string {
+    const index = locateTaskLine(lines, task, format)
+    if (index < 0) return ''
+    const cr = lines[index].endsWith('\r') ? '\r' : ''
+    const line = cr ? lines[index].slice(0, -1) : lines[index]
+    const existing = extractTaskComponents(line)?.blockLink
+    if (existing) return existing
+    const id = task.blockLink || newId
+    lines[index] = line.trimEnd() + id + cr
+    return id
+}
+
 /** Writes task edits back to the notes the tasks came from. */
 export default class TaskWriter {
     constructor(private plugin: PomodoroTimerPlugin) {}

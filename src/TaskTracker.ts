@@ -10,7 +10,7 @@ import {
 } from 'svelte/store'
 import { settings } from 'stores'
 import { editTaskLine, readPomodoros } from 'serializer/TaskLineEditor'
-import { locateTaskLine } from 'TaskWriter'
+import { ensureBlockIdLine, locateTaskLine } from 'TaskWriter'
 
 export type TaskTrackerState = {
     /** The task the timer is counting pomodoros for. */
@@ -195,32 +195,17 @@ export default class TaskTracker implements TaskTrackerStore {
         }))
     }
 
+    /** Gives the task a block id in its note, so it can be found again after the note changes. */
     private async ensureBlockId(task: TaskItem) {
-        let file = this.plugin.app.vault.getAbstractFileByPath(task.path)
-        if (file && file instanceof TFile) {
-            const f = file
-            if (f.extension === 'md') {
-                let content = await this.plugin.app.vault.read(f)
-                let lines = content.split('\n')
-                if (lines.length > task.line) {
-                    let line = lines[task.line]
-                    if (task.blockLink) {
-                        if (!line.endsWith(task.blockLink)) {
-                            // block id mismatch?
-                            lines[task.line] += `${task.blockLink}`
-                            await this.plugin.app.vault.modify(f, lines.join('\n'))
-                            return
-                        }
-                    } else {
-                        // generate block id
-                        let blockId = this.createBlockId()
-                        task.blockLink = blockId
-                        lines[task.line] += `${blockId}`
-                        await this.plugin.app.vault.modify(f, lines.join('\n'))
-                    }
-                }
-            }
-        }
+        const file = this.plugin.app.vault.getAbstractFileByPath(task.path)
+        if (!(file instanceof TFile) || file.extension !== 'md') return
+        const format = this.plugin.getSettings().taskFormat
+        await this.plugin.app.vault.process(file, (data) => {
+            const lines = data.split('\n')
+            const id = ensureBlockIdLine(lines, task, format, this.createBlockId())
+            if (id) task.blockLink = id
+            return lines.join('\n')
+        })
     }
 
     private createBlockId() {
@@ -251,9 +236,7 @@ export default class TaskTracker implements TaskTrackerStore {
         }
     }
 
-    public finish() {}
-
-    public destory() {
+    public destroy() {
         for (let unsub of this.unsubscribers) {
             unsub()
         }

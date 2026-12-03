@@ -15,7 +15,7 @@ import { BoardView } from './board/BoardView'
 import { BoardPicker } from './board/BoardPicker'
 import { newBoardText } from './board/BoardModel'
 import { obsidianLanguage } from './board/cards'
-import { setPlugin, resetStoresForDebug } from './stores'
+import { setPlugin, resetStoresForDebug, settings } from './stores'
 import { get } from 'svelte/store'
 
 export default class PomodoroTimerPlugin extends Plugin {
@@ -325,6 +325,8 @@ export default class PomodoroTimerPlugin extends Plugin {
 
         if (this.statusBarItem) {
             this.statusBar = new StatusBar({ target: this.statusBarItem, props: { store: this.timer } })
+            // An empty clickable slot would still take space and highlight on hover
+            this.register(settings.subscribe((s) => this.statusBarItem?.toggle(s.useStatusBarTimer)))
         }
     }
 
@@ -355,12 +357,12 @@ export default class PomodoroTimerPlugin extends Plugin {
         this.ready.then(() => this.reloadData()).catch(() => undefined)
     }
 
-    private async copyExportToClipboard(): Promise<void> {
+    public async copyExportToClipboard(): Promise<void> {
         if (!this.forestEngine) return
         try {
             const payload = this.forestEngine.generateExportPayload()
             await navigator.clipboard.writeText(JSON.stringify(payload, null, 2))
-            new Notice('📋 Forest & homestead export copied to clipboard!')
+            new Notice('Export JSON copied to clipboard')
         } catch {
             new Notice('Could not copy the export to the clipboard.')
         }
@@ -405,7 +407,7 @@ export default class PomodoroTimerPlugin extends Plugin {
         this.settingTab?.unload()
         this.timer?.destroy()
         this.tasks?.destroy()
-        this.tracker?.destory()
+        this.tracker?.destroy()
     }
 
     async activateView(): Promise<void> {

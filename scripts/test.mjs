@@ -35,10 +35,13 @@ await esbuild.build({
     format: 'cjs',
     target: 'node18',
     loader: { '.css': 'text' },
-    alias: { obsidian: path.join(root, 'scripts/readme-images/obsidian-stub.ts') },
-    // The engine's sound and confetti helpers look for a browser window when they are created
+    alias: {
+        obsidian: path.join(root, 'scripts/readme-images/obsidian-stub.ts'),
+        'clock.worker': path.join(testDir, 'clock-worker-stub.ts'),
+    },
+    // The engine's sound and confetti helpers and the timer's chime need browser globals when they are created
     banner: {
-        js: 'globalThis.window ??= globalThis; globalThis.document ??= { createElement: () => ({ getContext: () => null, style: {} }), body: { appendChild() {} } };',
+        js: 'globalThis.window ??= globalThis; globalThis.document ??= { createElement: () => ({ getContext: () => null, style: {} }), body: { appendChild() {} } }; globalThis.Audio ??= class { play() { return Promise.resolve() } };',
     },
     logLevel: 'error',
 })

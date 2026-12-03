@@ -325,12 +325,13 @@ export default class Timer implements Readable<TimerStore> {
 
     private async processLog(ctx: LogContext) {
         if (ctx.mode == 'WORK') {
-            await this.plugin.tracker?.updateActual()
+            // Before the await: an auto-started next session must not be the one completed
             this.plugin.forestEngine?.completeSession(ctx.duration, {
                 taskText: taskLabel(ctx.task),
                 notePath: ctx.task.path,
                 tags: focusTags(ctx.task),
             })
+            await this.plugin.tracker?.updateActual()
         } else {
             this.plugin.forestEngine?.completeBreak()
         }
@@ -391,6 +392,8 @@ export default class Timer implements Readable<TimerStore> {
     }
 
     private endSession(state: TimerState) {
+        // A hyperfocus recovery break lasts one break; the next one is the usual length
+        if (state.mode == 'BREAK') state.breakLen = this.plugin.getSettings().breakLen
         // setup new session
         if (state.breakLen == 0) {
             state.mode = 'WORK'
@@ -477,29 +480,16 @@ export default class Timer implements Readable<TimerStore> {
     }
 
     public reset() {
+        const s = this.state
+        // Stopping hyperfocus is landing it: the same rewards, pomodoro count and break as Land
+        if (s.inSession && s.hyperfocus && Math.floor(s.elapsed / 60000) >= HYPERFOCUS_MIN_MINUTES) {
+            void this.land()
+            return
+        }
         this.update((state) => {
             if (state.hyperfocus) {
-                const focusedMin = Math.floor(state.elapsed / 60000)
-                if (focusedMin >= HYPERFOCUS_MIN_MINUTES) {
-                    const workLen = state.workLen || 25
-                    const poms = pomodoroEquivalents(focusedMin, workLen)
-                    const ctx = this.createLogContext(state)
-                    this.plugin.forestEngine?.landHyperfocus(
-                        focusedMin,
-                        {
-                            taskText: taskLabel(ctx.task),
-                            notePath: ctx.task.path,
-                            tags: focusTags(ctx.task),
-                        },
-                        {
-                            pomodoros: poms,
-                            checkInsAcked: state.checkInsAcked,
-                        },
-                    )
-                    this.logger
-                        .log(ctx)
-                        .catch((err) => console.error('[Pomodoro Timer Forest] Failed to log the session', err))
-                }
+                // Too short to count: just ends the growing tree and its ambient sound
+                this.plugin.forestEngine?.landHyperfocus(Math.floor(state.elapsed / 60000))
             } else if (state.elapsed > 0) {
                 this.logger
                     .log(this.createLogContext(state))

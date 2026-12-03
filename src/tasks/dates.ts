@@ -1,24 +1,10 @@
 /** Calendar-day helpers for task dates. Dates are `YYYY-MM-DD` in the local time zone. */
 
-const DAY = 86_400_000
+import { addDays, dateKey as toISO, daysBetween, parseDateKey as parse } from '../services/Progression'
 
-const pad = (n: number) => String(n).padStart(2, '0')
-
-export const toISO = (d: Date) =>
-    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-
-const parse = (iso: string) => {
-    const [y, m, d] = iso.split('-').map(Number)
-    return new Date(y, m - 1, d)
-}
+export { addDays, toISO }
 
 export const today = () => toISO(new Date())
-
-export function addDays(iso: string, days: number): string {
-    const d = parse(iso)
-    d.setDate(d.getDate() + days)
-    return toISO(d)
-}
 
 /** The coming Monday (a week from today when today is Monday). */
 export function nextMonday(from: string = today()): string {
@@ -28,7 +14,7 @@ export function nextMonday(from: string = today()): string {
 
 /** Whole days from today: negative in the past. */
 export function daysFromToday(iso: string): number {
-    return Math.round((parse(iso).getTime() - parse(today()).getTime()) / DAY)
+    return daysBetween(today(), iso)
 }
 
 export function shortDate(iso: string): string {

@@ -42,6 +42,8 @@ export default class TaskRewardWatcher {
                 }
             }),
         )
+        // A new note at the same path must not be compared with the deleted one
+        plugin.registerEvent(plugin.app.vault.on('delete', (file) => void this.snapshots.delete(file.path)))
         plugin.app.workspace.onLayoutReady(() => {
             const file = plugin.app.workspace.getActiveFile()
             if (file) void this.prime(file)
