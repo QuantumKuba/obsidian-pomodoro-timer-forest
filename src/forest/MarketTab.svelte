@@ -176,7 +176,7 @@ function placedCount(id: string): number {
 .card.charter { border-style: dashed; }
 .card.charter.owned { border-style: solid; }
 .grid { display: grid; grid-template-columns: 1fr; gap: var(--pf-space-2); }
-.full .grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.full .grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
 /* Cards are not clickable as a whole (the button is), so they get no hover lift */
 .card {
     display: flex;
@@ -218,7 +218,7 @@ function placedCount(id: string): number {
 .perk { margin: 0; font-size: var(--pf-text-footnote); font-weight: 500; line-height: 1.35; color: var(--text-normal); }
 .upg { margin: 0; font-size: var(--pf-text-caption); color: var(--text-muted); }
 .upg .stars { color: var(--pomodoro-forest-coin); letter-spacing: 1px; }
-.foot { display: flex; align-items: center; gap: var(--pf-space-2); margin-top: var(--pf-space-1); min-height: 28px; }
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pf-space-2); margin-top: var(--pf-space-1); min-height: 28px; }
 .cost { font-size: var(--pf-text-footnote); font-weight: 600; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 2px; }
 .cost :global(svg), .buy :global(svg) { width: 13px; height: 13px; }
 .muted { font-size: var(--pf-text-footnote); color: var(--text-muted); font-variant-numeric: tabular-nums; }
@@ -232,10 +232,20 @@ function placedCount(id: string): number {
 }
 .buy {
     margin-left: auto;
+    max-width: 100%;
     font-size: var(--pf-text-footnote);
     font-variant-numeric: tabular-nums;
     padding: 3px 12px;
+    white-space: normal;
 }
 .buy:disabled { color: var(--text-muted); cursor: default; }
 .ghost { font-size: var(--pf-text-footnote); padding: 3px 10px; }
+
+@container (max-width: 420px) {
+    .card { gap: var(--pf-space-2); padding: var(--pf-space-2); }
+    .art { width: 48px; height: 48px; }
+    .title { flex-wrap: wrap; }
+    .title strong { min-width: 0; overflow-wrap: anywhere; }
+    .buy, .ghost { min-width: 44px; }
+}
 </style>

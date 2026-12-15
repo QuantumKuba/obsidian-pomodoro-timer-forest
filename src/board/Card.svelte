@@ -222,7 +222,8 @@ const coinSvg = ICONS.coin
     border: 1px solid var(--pf-card-border);
     box-shadow: var(--pf-card-shadow);
     cursor: grab;
-    touch-action: manipulation;
+    /* Allow ordinary touch scrolling; movement cancels the drag and long press alone activates it. */
+    touch-action: pan-x pan-y pinch-zoom;
     user-select: none;
     -webkit-user-select: none;
     /* A long press starts a drag, not the text or image callout */

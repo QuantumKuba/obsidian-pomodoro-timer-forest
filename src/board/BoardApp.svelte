@@ -859,8 +859,11 @@ $: if (narrow && tabsEl) {
     position: relative;
     display: flex;
     flex-direction: column;
+    width: 100%;
     height: 100%;
+    min-width: 0;
     min-height: 0;
+    overflow: hidden;
     color: var(--text-normal);
 }
 :global(.theme-dark) .pf-board {
@@ -876,12 +879,14 @@ $: if (narrow && tabsEl) {
     display: flex;
     flex-direction: column;
     gap: var(--pf-space-2);
+    min-width: 0;
     padding: 14px 16px 12px;
 }
 .head-row {
     display: flex;
     align-items: center;
     gap: var(--pf-space-3);
+    width: 100%;
     min-width: 0;
 }
 .status-row {
@@ -907,6 +912,7 @@ $: if (narrow && tabsEl) {
     min-width: 0;
 }
 h1 {
+    min-width: 0;
     margin: 0;
     font-size: 1.32rem;
     font-weight: 720;
@@ -1213,6 +1219,9 @@ h1 {
 
 .pf-lanes {
     flex: 1 1 auto;
+    width: 100%;
+    box-sizing: border-box;
+    min-width: 0;
     min-height: 0;
     display: flex;
     align-items: flex-start;
@@ -1220,7 +1229,9 @@ h1 {
     padding: 6px 16px 18px;
     overflow-x: auto;
     overflow-y: hidden;
+    overscroll-behavior-x: contain;
     scroll-padding: 0 16px;
+    -webkit-overflow-scrolling: touch;
 }
 .pf-lanes > :global(*) {
     max-height: 100%;
@@ -1514,12 +1525,17 @@ h1 {
 }
 
 .tag-strip {
+    width: 100%;
+    box-sizing: border-box;
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: 6px;
     padding: 0 16px 8px;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
     scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
 }
 .tag-strip::-webkit-scrollbar {
     display: none;
@@ -1727,11 +1743,16 @@ h1 {
 
 .lane-tabs {
     flex: none;
+    width: 100%;
+    box-sizing: border-box;
+    min-width: 0;
     display: flex;
     gap: 6px;
     padding: 2px 12px 8px;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
     scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
 }
 .lane-tabs::-webkit-scrollbar {
     display: none;

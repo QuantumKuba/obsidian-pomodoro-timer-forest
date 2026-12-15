@@ -206,8 +206,14 @@ export default class VillageLife {
     private onFrame(cx: number, cy: number): { left: number; top: number } {
         const box = this.svg?.viewBox?.baseVal
         const width = box?.width || this.L.width
-        const scale = (this.frame?.clientWidth ?? 0) / width
-        return { left: (cx - (box?.x ?? 0)) * scale, top: (cy - (box?.y ?? 0)) * scale }
+        const svgRect = this.svg?.getBoundingClientRect()
+        const layerRect = this.layer?.getBoundingClientRect()
+        if (!svgRect || !layerRect) return { left: 0, top: 0 }
+        const scale = svgRect.width / width
+        return {
+            left: svgRect.left - layerRect.left + (cx - (box?.x ?? 0)) * scale,
+            top: svgRect.top - layerRect.top + (cy - (box?.y ?? 0)) * scale,
+        }
     }
 
     // -----------------------------------------------------------------------

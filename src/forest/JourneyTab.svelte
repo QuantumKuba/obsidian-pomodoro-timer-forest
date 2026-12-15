@@ -160,7 +160,7 @@ function downloadHtml() {
 
 <style>
 .pf-journey { display: flex; flex-direction: column; gap: var(--pf-space-5); }
-.full.pf-journey { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); align-items: start; gap: var(--pf-space-4); }
+.full.pf-journey { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); align-items: start; gap: var(--pf-space-4); }
 section { display: flex; flex-direction: column; gap: var(--pf-space-2); }
 .sec-head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 2px; }
 h4 { margin: 0; font-size: var(--pf-text-sub); font-weight: 600; }
@@ -199,7 +199,7 @@ h4 { margin: 0; font-size: var(--pf-text-sub); font-weight: 600; }
     justify-content: center;
     gap: var(--pf-space-2);
     height: auto;
-    min-height: 36px;
+    min-height: 44px;
     padding: var(--pf-space-2);
     font-size: var(--pf-text-footnote);
     border-radius: var(--pf-radius-m);
@@ -218,6 +218,7 @@ h4 { margin: 0; font-size: var(--pf-text-sub); font-weight: 600; }
 .eyebrow { font-size: var(--pf-text-caption); font-weight: 600; color: var(--text-muted); padding: 0 2px; }
 .next-desc { color: var(--text-muted); font-size: var(--pf-text-caption); line-height: 1.25; }
 .all-ach summary { cursor: pointer; font-size: var(--pf-text-footnote); color: var(--text-muted); padding: var(--pf-space-1) 2px; }
+:global(.is-mobile) .all-ach summary { min-height: 44px; display: flex; align-items: center; }
 .ach-grid { list-style: none; margin: var(--pf-space-2) 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--pf-space-2); }
 .ach { display: flex; gap: var(--pf-space-2); padding: 2px; }
 /* Earned is the normal state; what is still to come is the one that steps back */
@@ -236,4 +237,22 @@ h4 { margin: 0; font-size: var(--pf-text-sub); font-weight: 600; }
 .tag-chip.off { color: var(--pf-text-tertiary); }
 .export { display: flex; flex-direction: column; gap: var(--pf-space-2); }
 .export button { font-size: var(--pf-text-footnote); }
+:global(.is-mobile) .export button { min-height: 44px; }
+
+@container (max-width: 420px) {
+    .quest:not(.next) {
+        display: grid;
+        grid-template-columns: 18px minmax(0, 1fr) auto;
+        align-items: center;
+    }
+    .quest:not(.next) .q-reward {
+        grid-column: 2 / -1;
+        justify-self: start;
+        white-space: normal;
+    }
+    .ach-grid { grid-template-columns: minmax(0, 1fr); }
+    .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stat { min-width: 0; }
+    .stat b { overflow-wrap: anywhere; }
+}
 </style>

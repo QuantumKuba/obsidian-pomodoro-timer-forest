@@ -196,7 +196,7 @@ const sessionsLeft = (minutes: number) => Math.max(1, Math.ceil(minutes / Math.m
                     <span class="eyebrow">Or choose</span>
                     <div class="kinds">
                         {#each KINDS as k}
-                            <button class:active={kind === k.id} title={k.hint} on:click={() => { kind = k.id; value = '' }}>{k.label}</button>
+                            <button class:active={kind === k.id} aria-pressed={kind === k.id} title={k.hint} on:click={() => { kind = k.id; value = '' }}>{k.label}</button>
                         {/each}
                     </div>
                     <form class="chart" on:submit|preventDefault={chartTyped}>
@@ -370,6 +370,8 @@ h4 { margin: 0; font-size: 1.08rem; line-height: 1.2; display: flex; align-items
 :global(.is-mobile) .link { position: relative; }
 :global(.is-mobile) .link::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%); }
 :global(.is-mobile) .kinds button, :global(.is-mobile) .row, :global(.is-mobile) button.primary { min-height: 44px; }
+:global(.is-mobile) .suggestion { min-height: 44px; }
+:global(.is-mobile) .chart input, :global(.is-mobile) .rename input { height: 44px; }
 .focus-chip {
     display: flex;
     align-items: center;
@@ -467,9 +469,22 @@ button.primary:disabled { opacity: 0.5; cursor: default; }
 .row:hover { background: var(--background-modifier-hover); }
 .row.active { background: var(--pf-surface-raised); border-color: var(--pf-hairline); }
 .row.far .row-name { color: var(--text-muted); }
-.row-name { font-size: var(--pf-text-sub); font-weight: 600; white-space: nowrap; }
+.row-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--pf-text-sub); font-weight: 600; white-space: nowrap; }
 .row .muted { flex: 1; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .swatch { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+
+@container (max-width: 700px) {
+    .full.pf-isles { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 420px) {
+    .kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .kinds button { min-width: 0; }
+    .chart { flex-wrap: wrap; }
+    .chart input { flex-basis: 100%; }
+    .chart button.primary { width: 100%; }
+    .row { gap: 6px; }
+    .row-name { max-width: 55%; }
+}
 .how { display: flex; flex-direction: column; gap: 3px; padding: 0 4px; }
 .how p { margin: 0; font-size: var(--pf-text-footnote); line-height: 1.4; color: var(--text-muted); }
 </style>

@@ -51,8 +51,8 @@ export default class PomodoroTimerPlugin extends Plugin {
         this.app.workspace.onLayoutReady(() => this.boardOpening?.install())
         this.registerBoardCommands()
 
-        this.addRibbonIcon('trees', 'Open homestead village', () => {
-            void this.activateHomesteadView()
+        this.addRibbonIcon('trees', 'Open Pomodoro timer and village', () => {
+            void this.activateView()
         })
         this.addRibbonIcon('timer', 'Toggle timer panel', () => {
             this.toggleTimerPanel()

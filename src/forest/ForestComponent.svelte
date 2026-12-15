@@ -146,6 +146,11 @@ function greeting(): string {
     padding: 18px 22px 40px;
     gap: var(--pf-space-4);
 }
+.content {
+    width: 100%;
+    min-width: 0;
+    container-type: inline-size;
+}
 .page-head h2 {
     margin: 0;
     font-size: 1.35rem;
@@ -161,13 +166,25 @@ function greeting(): string {
     display: flex;
     gap: 2px;
     padding: 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
     border-radius: var(--pf-radius-m);
     background: var(--background-secondary-alt, var(--background-secondary));
+}
+.tabs::-webkit-scrollbar { display: none; }
+@media (max-width: 360px) {
+    .tabs {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0;
+        overflow: visible;
+    }
+    .tabs button { min-width: 0; padding-inline: 4px; }
 }
 .tabs button {
     position: relative;
     /* Sized by their words, so "Journey 2" never crowds "Isles" */
-    flex: 1 1 auto;
+    flex: 0 0 auto;
     min-height: 30px;
     display: inline-flex;
     align-items: center;

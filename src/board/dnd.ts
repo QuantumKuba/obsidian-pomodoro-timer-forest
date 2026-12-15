@@ -9,6 +9,14 @@ export type DragState = {
     height: number
 }
 
+export function sameCardPlace(a: CardPlace | null, b: CardPlace | null): boolean {
+    return !!a && !!b && a.lane === b.lane && a.index === b.index
+}
+
+export function isDropValid(from: CardPlace, to: CardPlace | null): to is CardPlace {
+    return !!to && !sameCardPlace(from, to)
+}
+
 /**
  * Drags cards between lanes with pointer events, so it works the same with a mouse, a pen
  * and a finger (where a drag starts with a short press, so the board can still be scrolled).
@@ -38,6 +46,7 @@ export class CardDragger {
     private pointer = { x: 0, y: 0 }
     private current: CardPlace | null = null
     private state: DragState | null = null
+    private statePointerId: number | null = null
     private frame: number | null = null
     private doc: Document = document
 
@@ -60,8 +69,9 @@ export class CardDragger {
         this.doc = el.ownerDocument
         const touch = e.pointerType === 'touch'
         this.pending = { key, from, el, x: e.clientX, y: e.clientY, pointerId: e.pointerId, touch, timer: null }
-        if (touch) this.pending.timer = window.setTimeout(() => this.begin(), 280)
+        this.pointer = { x: e.clientX, y: e.clientY }
         const win = this.doc.defaultView ?? window
+        if (touch) this.pending.timer = win.setTimeout(() => this.begin(), 280)
         win.addEventListener('pointermove', this.onMove, { passive: false })
         win.addEventListener('pointerup', this.onUp)
         win.addEventListener('pointercancel', this.onCancel)
@@ -92,17 +102,24 @@ export class CardDragger {
         if (this.state) e.preventDefault()
     }
 
-    private onUp = () => {
+    private onUp = (e: PointerEvent) => {
+        if (this.pending && e.pointerId !== this.pending.pointerId) return
+        if (this.state && e.pointerId !== this.statePointerId) return
         const state = this.state
         const to = this.current
         this.cleanup()
         if (!state || !to) return
         this.justDragged = true
-        window.setTimeout(() => (this.justDragged = false), 50)
-        if (to.lane !== state.from.lane || to.index !== state.from.index) this.onDrop(state.from, to)
+        const win = this.doc.defaultView ?? window
+        win.setTimeout(() => (this.justDragged = false), 50)
+        if (isDropValid(state.from, to)) this.onDrop(state.from, to)
     }
 
-    private onCancel = () => this.cleanup()
+    private onCancel = (e: PointerEvent) => {
+        if (this.pending && e.pointerId !== this.pending.pointerId) return
+        if (this.state && e.pointerId !== this.statePointerId) return
+        this.cleanup()
+    }
 
     private onContextMenu = (e: Event) => {
         e.preventDefault()
@@ -110,7 +127,7 @@ export class CardDragger {
     }
 
     private onKey = (e: KeyboardEvent) => {
-        if (e.key === 'Escape' && this.state) {
+        if (e.key === 'Escape' && (this.state || this.pending)) {
             e.preventDefault()
             this.cleanup()
         }
@@ -138,6 +155,7 @@ export class CardDragger {
         this.board()?.appendChild(ghost)
         this.ghost = ghost
         this.state = { key: p.key, from: p.from, height: rect.height }
+        this.statePointerId = p.pointerId
         this.current = p.from
         this.drag.set(this.state)
         this.target.set(p.from)
@@ -163,13 +181,23 @@ export class CardDragger {
         const tab = el?.closest<HTMLElement>('[data-lane-tab]')
         if (tab) {
             const laneIndex = Number(tab.dataset.laneTab)
-            if (Number.isNaN(laneIndex) || (this.current?.lane === laneIndex && this.current.index === 0)) return
-            this.current = { lane: laneIndex, index: 0 }
+            if (Number.isNaN(laneIndex)) {
+                this.current = null
+                this.target.set(null)
+                return
+            }
+            const place = { lane: laneIndex, index: 0 }
+            if (sameCardPlace(this.current, place)) return
+            this.current = place
             this.target.set(this.current)
             return
         }
         const lane = el?.closest<HTMLElement>('[data-lane]')
-        if (!lane) return
+        if (!lane) {
+            this.current = null
+            this.target.set(null)
+            return
+        }
         const laneIndex = Number(lane.dataset.lane)
         if (Number.isNaN(laneIndex)) return
         let index = 0
@@ -233,6 +261,7 @@ export class CardDragger {
         this.ghost = null
         this.pending = null
         this.state = null
+        this.statePointerId = null
         this.current = null
         this.pointer = { x: 0, y: 0 }
         this.drag.set(null)

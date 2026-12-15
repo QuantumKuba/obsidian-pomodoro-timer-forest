@@ -1,5 +1,5 @@
 <script lang="ts">
-import { afterUpdate, createEventDispatcher, onDestroy, onMount } from 'svelte'
+import { afterUpdate, createEventDispatcher, onDestroy, onMount, tick } from 'svelte'
 import { gamificationStore, pluginInstance, clockMinute, settings, charm, vitality, levelInfo, viewedIsland } from '../stores'
 import { renderVillage, homesteadItemSprite, sceneLayout, tileAtPoint } from '../render/VillageScene'
 import VillageLife from '../render/VillageLife'
@@ -17,6 +17,7 @@ import {
     ISLAND_LAND_LEVELS, bridgeProgress, focusLabel, frontier, getIsland, islandLandSize, islandLinks, islandName, islandView, isReached,
     masteryTitle, reachedIslands,
 } from '../services/Islands'
+import { anchoredScrollOffset, centeredScrollOffset, clampVillageZoom, clampedPanOffset, initialVillageZoom, pinchAnchor, pinchZoom, pointerMovementExceeded, VILLAGE_ZOOM_MIN } from './villageZoom'
 import type { BiomeType, PlacedHomesteadItem, RewardEvent } from '../types/forest'
 
 export let full = false
@@ -70,6 +71,7 @@ interface DragState {
     originX: number
     originY: number
     pointerId: number
+    pointerType: string
     startX: number
     startY: number
     frameX: number
@@ -83,8 +85,43 @@ interface DragState {
     stashing: boolean
 }
 
+interface SceneZoomAnchor {
+    x: number
+    y: number
+    viewportX?: number
+    viewportY?: number
+}
+
+interface PinchGesture {
+    distance: number
+    zoom: number
+    anchor: { x: number; y: number }
+}
+
+interface PendingPinchUpdate {
+    zoom: number
+    anchor: SceneZoomAnchor
+}
+
+interface PanGesture {
+    startX: number
+    startY: number
+    scrollLeft: number
+    scrollTop: number
+    moved: boolean
+}
+
 let drag: DragState | null = null
 let suppressNextClick = false
+let sceneZoom = initialVillageZoom(typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches)
+let zoomAnchor: SceneZoomAnchor | null = null
+let zoomFinishTimer: number | null = null
+let pinch: PinchGesture | null = null
+let pinchFrame: number | null = null
+let pendingPinchUpdate: PendingPinchUpdate | null = null
+let pinchZooming = false
+let touchHoldTimer: number | null = null
+let pan: PanGesture | null = null
 
 function getItemSprite(item: PlacedHomesteadItem): string {
     if (item.itemType === 'building' && item.itemId === GARDEN_PLOT_ID) {
@@ -235,6 +272,7 @@ function pickUp(el: Element) {
 }
 
 function onSceneClick(e: MouseEvent) {
+    if (zoomAnchor) return
     if (suppressNextClick) {
         suppressNextClick = false
         return
@@ -323,7 +361,8 @@ function focusScene() {
 }
 
 function onPointerDown(e: PointerEvent) {
-    if (e.button !== 0) return
+    if (!['mouse', 'pen', 'touch'].includes(e.pointerType) || e.button !== 0 || zoomAnchor || pinch) return
+    if (e.pointerType === 'touch' && drag) return
     if (placingKey || movingId) return
 
     const target = e.target as Element
@@ -351,6 +390,7 @@ function onPointerDown(e: PointerEvent) {
         originX: item.gridX,
         originY: item.gridY,
         pointerId: e.pointerId,
+        pointerType: e.pointerType,
         startX: e.clientX,
         startY: e.clientY,
         frameX: e.clientX - rect.left,
@@ -363,6 +403,34 @@ function onPointerDown(e: PointerEvent) {
         landing: false,
         stashing: false,
     }
+
+    if (e.pointerType === 'touch') {
+        touchHoldTimer = window.setTimeout(() => {
+            if (drag?.pointerId === e.pointerId) startItemDrag()
+        }, 350)
+    }
+}
+
+function clearTouchHoldTimer() {
+    if (touchHoldTimer !== null) {
+        window.clearTimeout(touchHoldTimer)
+        touchHoldTimer = null
+    }
+}
+
+function startItemDrag() {
+    if (!drag || drag.isDragging) return
+    clearTouchHoldTimer()
+    drag.isDragging = true
+    drag.isLifting = true
+    try {
+        frame.setPointerCapture(drag.pointerId)
+    } catch {}
+    playSound('pickup')
+    const pointerId = drag.pointerId
+    window.setTimeout(() => {
+        if (drag?.pointerId === pointerId) drag.isLifting = false
+    }, 380)
 }
 
 function onPointerMove(e: PointerEvent) {
@@ -374,21 +442,20 @@ function onPointerMove(e: PointerEvent) {
     drag.frameY = e.clientY - rect.top
 
     if (!drag.isDragging) {
-        const dist = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY)
-        if (dist >= 5) {
-            drag.isDragging = true
-            drag.isLifting = true
-            try {
-                frame.setPointerCapture(e.pointerId)
-            } catch {}
-            playSound('pickup')
-            setTimeout(() => {
-                if (drag) drag.isLifting = false
-            }, 380)
+        if (drag.pointerType === 'touch') {
+            if (pointerMovementExceeded(drag.startX, drag.startY, e.clientX, e.clientY, 8)) {
+                clearTouchHoldTimer()
+                drag = null
+            }
+            return
+        }
+        if (pointerMovementExceeded(drag.startX, drag.startY, e.clientX, e.clientY, 5)) {
+            startItemDrag()
         } else {
             return
         }
     }
+    if (drag.pointerType === 'touch') e.preventDefault()
 
     if (stashEl) {
         const sRect = stashEl.getBoundingClientRect()
@@ -423,6 +490,7 @@ function onPointerMove(e: PointerEvent) {
 function onPointerUp(e: PointerEvent) {
     if (!drag || drag.pointerId !== e.pointerId) return
 
+    clearTouchHoldTimer()
     try {
         frame.releasePointerCapture(e.pointerId)
     } catch {}
@@ -438,6 +506,10 @@ function onPointerUp(e: PointerEvent) {
     }, 150)
 
     const currentDrag = drag
+    if (!currentDrag.targetTile && !currentDrag.overStash) {
+        currentDrag.targetTile = { x: currentDrag.originX, y: currentDrag.originY }
+        currentDrag.isValidTarget = true
+    }
 
     if (currentDrag.overStash) {
         currentDrag.stashing = true
@@ -479,19 +551,201 @@ function onPointerUp(e: PointerEvent) {
 
 function onPointerCancel(e: PointerEvent) {
     if (drag && drag.pointerId === e.pointerId) {
-        try {
-            frame.releasePointerCapture(e.pointerId)
-        } catch {}
-        drag = null
-        clearDragHighlights()
+        cancelDragGesture(e.pointerId)
     }
+    pan = null
+}
+
+function cancelDragGesture(pointerId?: number) {
+    if (!drag || (pointerId !== undefined && drag.pointerId !== pointerId)) return
+    clearTouchHoldTimer()
+    try {
+        frame.releasePointerCapture(drag.pointerId)
+    } catch {}
+    drag = null
+    clearDragHighlights()
+}
+
+function touchPoint(touches: TouchList): { x: number; y: number } {
+    const rect = frame.getBoundingClientRect()
+    return {
+        x: (touches[0].clientX + touches[1].clientX) / 2 - rect.left - frame.clientLeft,
+        y: (touches[0].clientY + touches[1].clientY) / 2 - rect.top - frame.clientTop,
+    }
+}
+
+function touchDistance(touches: TouchList): number {
+    return Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY)
+}
+
+function onSceneTouchStart(e: TouchEvent) {
+    if (placingKey || movingId) return
+    if (e.touches.length === 2) {
+        if (drag) cancelDragGesture(drag.pointerId)
+        pan = null
+        clearTouchHoldTimer()
+        if (zoomAnchor) finishSceneZoom()
+        const point = touchPoint(e.touches)
+        pinch = {
+            distance: Math.max(touchDistance(e.touches), 1),
+            zoom: sceneZoom,
+            anchor: pinchAnchor(
+                frame.scrollLeft,
+                frame.scrollTop,
+                point.x,
+                point.y,
+                frame.scrollWidth,
+                frame.scrollHeight,
+            ),
+        }
+        pinchZooming = true
+        e.preventDefault()
+        return
+    }
+    if (e.touches.length !== 1 || pinch || pinchZooming) return
+    if (drag?.isDragging) return
+    pan = {
+        startX: e.touches[0].clientX,
+        startY: e.touches[0].clientY,
+        scrollLeft: frame.scrollLeft,
+        scrollTop: frame.scrollTop,
+        moved: false,
+    }
+}
+
+function schedulePinchZoomFrame() {
+    if (pinchFrame !== null) return
+    pinchFrame = requestAnimationFrame(() => {
+        pinchFrame = null
+        const update = pendingPinchUpdate
+        pendingPinchUpdate = null
+        if (!update) {
+            finishSceneZoom()
+            if (!pinch) pinchZooming = false
+            return
+        }
+        sceneZoom = update.zoom
+        zoomAnchor = update.anchor
+        void tick().then(() => {
+            finishSceneZoom()
+            if (!pinch) pinchZooming = false
+        })
+    })
+}
+
+function onSceneTouchMove(e: TouchEvent) {
+    if (pinch && e.touches.length >= 2) {
+        e.preventDefault()
+        const point = touchPoint(e.touches)
+        const next = pinchZoom(pinch.zoom, pinch.distance, touchDistance(e.touches))
+        pendingPinchUpdate = {
+            zoom: next,
+            anchor: { ...pinch.anchor, viewportX: point.x, viewportY: point.y },
+        }
+        schedulePinchZoomFrame()
+    } else if (drag?.pointerType === 'touch' && drag.isDragging) {
+        e.preventDefault()
+    } else if (pan && !drag && e.touches.length === 1) {
+        e.preventDefault()
+        const touch = e.touches[0]
+        pan.moved = pan.moved ||
+            pointerMovementExceeded(pan.startX, pan.startY, touch.clientX, touch.clientY, 8)
+        frame.scrollLeft = clampedPanOffset(
+            pan.scrollLeft,
+            pan.startX - touch.clientX,
+            frame.clientWidth,
+            frame.scrollWidth,
+        )
+        frame.scrollTop = clampedPanOffset(
+            pan.scrollTop,
+            pan.startY - touch.clientY,
+            frame.clientHeight,
+            frame.scrollHeight,
+        )
+    }
+}
+
+function finishPinch() {
+    if (!pinch) return
+    pinch = null
+    suppressNextClick = true
+    window.setTimeout(() => {
+        suppressNextClick = false
+    }, 150)
+    if (pendingPinchUpdate || zoomAnchor) schedulePinchZoomFrame()
+    else pinchZooming = false
+}
+
+function onSceneTouchEnd(e: TouchEvent) {
+    if (pinch && e.touches.length < 2) finishPinch()
+    if (pan?.moved) {
+        suppressNextClick = true
+        window.setTimeout(() => {
+            suppressNextClick = false
+        }, 150)
+    }
+    pan = null
+}
+
+function onSceneTouchCancel() {
+    clearTouchHoldTimer()
+    if (drag) cancelDragGesture(drag.pointerId)
+    pan = null
+    if (pinchFrame !== null) {
+        cancelAnimationFrame(pinchFrame)
+        pinchFrame = null
+    }
+    pendingPinchUpdate = null
+    pinch = null
+    pinchZooming = false
+    finishSceneZoom()
 }
 
 function onStashClick(e: MouseEvent) {
     if (drag?.isDragging) return
     e.stopPropagation()
-    const invEl = frame?.parentElement?.querySelector('.inventory')
+    const invEl = frame?.closest('.pf-village')?.querySelector('.inventory')
     invEl?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+}
+
+function finishSceneZoom() {
+    if (zoomFinishTimer !== null) {
+        window.clearTimeout(zoomFinishTimer)
+        zoomFinishTimer = null
+    }
+    if (!frame || !zoomAnchor) return
+    frame.scrollLeft = anchoredScrollOffset(zoomAnchor.x, frame.scrollWidth, zoomAnchor.viewportX ?? frame.clientWidth / 2, frame.clientWidth)
+    frame.scrollTop = anchoredScrollOffset(zoomAnchor.y, frame.scrollHeight, zoomAnchor.viewportY ?? frame.clientHeight / 2, frame.clientHeight)
+    zoomAnchor = null
+}
+
+function setSceneZoom(value: number, anchor?: SceneZoomAnchor) {
+    if (!frame || drag) return
+    const next = clampVillageZoom(value)
+    if (next === sceneZoom) return
+    zoomAnchor = anchor ?? {
+        x: (frame.scrollLeft + frame.clientWidth / 2) / Math.max(frame.scrollWidth, 1),
+        y: (frame.scrollTop + frame.clientHeight / 2) / Math.max(frame.scrollHeight, 1),
+    }
+    sceneZoom = next
+    if (zoomFinishTimer !== null) window.clearTimeout(zoomFinishTimer)
+    if (calm) requestAnimationFrame(finishSceneZoom)
+    else zoomFinishTimer = window.setTimeout(finishSceneZoom, 240)
+}
+
+function onSceneZoomTransitionEnd(e: TransitionEvent) {
+    if (e.target === e.currentTarget && e.propertyName === 'transform') finishSceneZoom()
+}
+
+function fitScene() {
+    if (sceneZoom === VILLAGE_ZOOM_MIN) {
+        if (frame) {
+            frame.scrollLeft = 0
+            frame.scrollTop = 0
+        }
+        return
+    }
+    setSceneZoom(VILLAGE_ZOOM_MIN, { x: 0, y: 0 })
 }
 
 export function startPlacing(key: string) {
@@ -515,6 +769,8 @@ function onKey(e: KeyboardEvent) {
             drag = null
             clearDragHighlights()
         }
+        pan = null
+        clearTouchHoldTimer()
         cancelModes()
         selectedId = null
         cursor = null
@@ -546,6 +802,10 @@ function selectBiome(id: string) {
 onMount(() => window.addEventListener('keydown', onKey))
 onDestroy(() => {
     window.removeEventListener('keydown', onKey)
+    if (zoomFinishTimer !== null) window.clearTimeout(zoomFinishTimer)
+    if (pinchFrame !== null) cancelAnimationFrame(pinchFrame)
+    clearTouchHoldTimer()
+    pan = null
     stopWatching?.()
     life.destroy()
     clearDragHighlights()
@@ -605,97 +865,113 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
         <!-- Pointer: click, drag to move, drop on the stash. Keyboard: arrows walk a tile cursor, Enter acts on it -->
         <!-- role=application is a focusable widget with its own keys; Svelte's lint counts it as non-interactive -->
         <!-- svelte-ignore a11y-no-noninteractive-tabindex a11y-no-noninteractive-element-interactions -->
-        <div
-            class="scene-frame"
-            role="application"
-            aria-roledescription="village map"
-            aria-label="Village. Arrow keys move between tiles; Enter selects, places or moves; Escape cancels."
-            tabindex="0"
-            bind:this={frame}
-            on:keydown={onFrameKey}
-            on:blur={() => (cursor = null)}
-            class:placing={placingKey || movingId}
-            class:is-dragging={drag?.isDragging}
-            on:click={onSceneClick}
-            on:pointerdown={onPointerDown}
-            on:pointermove={onPointerMove}
-            on:pointerup={onPointerUp}
-            on:pointercancel={onPointerCancel}
-        >
-            {@html sceneHtml}
-            <div class="life-layer" bind:this={lifeLayer}></div>
-            <span class="pf-sr-only" aria-live="polite">{cursorNote}</span>
-
-            <!-- The stash: drop a piece on it to stow it; clicking it shows the inventory -->
-            <div
-                class="pf-stash-target"
-                bind:this={stashEl}
-                class:active={drag?.isDragging}
-                class:hover={drag?.overStash}
-                on:click={onStashClick}
-                on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onStashClick(new MouseEvent('click')) } }}
-                role="button"
-                tabindex="0"
-                aria-label="Stash: show the inventory, or drop a piece here to stow it"
-            >
-                <div class="pf-stash-icon-wrap">
-                    <svg class="pf-stash-svg" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <g class="pf-stash-chest">
-                            <ellipse cx="18" cy="32" rx="14" ry="3.5" fill="rgba(0,0,0,0.18)"/>
-                            <rect x="5" y="15" width="26" height="15" rx="3.5" fill="#8c5b36" stroke="#5a381e" stroke-width="1.2"/>
-                            <line x1="5" y1="21" x2="31" y2="21" stroke="#5a381e" stroke-width="0.9" opacity="0.6"/>
-                            <rect x="9" y="15" width="3" height="15" fill="#c99738"/>
-                            <rect x="24" y="15" width="3" height="15" fill="#c99738"/>
-                            <g class="pf-stash-lid">
-                                <path d="M4 16C4 10 9 6.5 18 6.5C27 6.5 32 10 32 16H4Z" fill="#a46d42" stroke="#5a381e" stroke-width="1.2"/>
-                                <rect x="9" y="7" width="3" height="9" fill="#c99738"/>
-                                <rect x="24" y="7" width="3" height="9" fill="#c99738"/>
-                                <path class="pf-stash-sprout" d="M18 6.5C18 3 22 2 24 3.5C24.5 5.5 21.5 6.5 18 6.5Z" fill="#78b948" stroke="#48782a" stroke-width="0.8"/>
-                            </g>
-                            <rect x="16" y="14" width="4" height="5.5" rx="1.2" fill="#ffe066" stroke="#b38600" stroke-width="0.8"/>
-                            <circle cx="18" cy="16.5" r="0.9" fill="#664d00"/>
-                        </g>
-                    </svg>
-                </div>
-                <div class="pf-stash-label">
-                    {#if drag?.overStash}
-                        <span class="pf-stash-text highlight">Release to stow</span>
-                    {:else if drag?.isDragging}
-                        <span class="pf-stash-text ready">Drop to stow</span>
-                    {:else}
-                        <span class="pf-stash-text idle">Stash</span>
-                    {/if}
-                </div>
+        <div class="map-column">
+            <div class="scene-zoom" role="group" aria-label="Village map controls">
+                <output aria-live="polite" aria-label="Zoom level">{Math.round(sceneZoom * 100)}%</output>
+                <button type="button" aria-label="Fit village to view" on:click={fitScene}>Fit</button>
             </div>
-
-            <!-- Floating Drag Preview with Bouncy Lift Animation -->
-            {#if drag && drag.isDragging}
+            <div class="scene-viewport">
                 <div
-                    class="pf-drag-preview"
-                    class:lifting={drag.isLifting}
-                    class:stashing={drag.stashing}
-                    class:landing={drag.landing}
-                    class:over-stash={drag.overStash}
-                    style="left: {drag.frameX}px; top: {drag.frameY}px;"
+                    class="scene-frame"
+                    role="application"
+                    aria-roledescription="village map"
+                    aria-label="Village map. Pinch with two fingers to zoom; swipe to pan; tap an item to select it; press and hold an item to move it. Arrow keys move the tile cursor; Enter acts; Escape cancels."
+                    tabindex="0"
+                    bind:this={frame}
+                    on:keydown={onFrameKey}
+                    on:blur={() => (cursor = null)}
+                    class:placing={placingKey || movingId}
+                    class:is-dragging={drag?.isDragging}
+                    class:zooming={zoomAnchor !== null}
+                    class:pinching={pinchZooming}
+                    on:click={onSceneClick}
+                    on:touchstart|nonpassive={onSceneTouchStart}
+                    on:touchmove|nonpassive={onSceneTouchMove}
+                    on:touchend={onSceneTouchEnd}
+                    on:touchcancel={onSceneTouchCancel}
+                    on:pointerdown={onPointerDown}
+                    on:pointermove={onPointerMove}
+                    on:pointerup={onPointerUp}
+                    on:pointercancel={onPointerCancel}
                 >
-                    <div class="pf-drag-shadow"></div>
-                    <div class="pf-drag-item">
-                        {@html getItemSprite(drag.item)}
-                        {#if isRipePlot(drag.item)}
-                            <span class="pf-drag-badge">🌾</span>
-                        {:else if drag.item.level > 1}
-                            <span class="pf-drag-badge stars">★{drag.item.level}</span>
+                    <div class="scene-content" style="--village-zoom: {sceneZoom};" on:transitionend={onSceneZoomTransitionEnd}>
+                        {@html sceneHtml}
+                    </div>
+                    <span class="pf-sr-only" aria-live="polite">{cursorNote}</span>
+                </div>
+                <div class="life-layer" bind:this={lifeLayer}></div>
+
+                <!-- The stash: drop a piece on it to stow it; clicking it shows the inventory -->
+                <div
+                    class="pf-stash-target"
+                    bind:this={stashEl}
+                    class:active={drag?.isDragging}
+                    class:hover={drag?.overStash}
+                    on:click={onStashClick}
+                    on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onStashClick(new MouseEvent('click')) } }}
+                    role="button"
+                    tabindex="0"
+                    aria-label="Stash: show the inventory, or drop a piece here to stow it"
+                >
+                    <div class="pf-stash-icon-wrap">
+                        <svg class="pf-stash-svg" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <g class="pf-stash-chest">
+                                <ellipse cx="18" cy="32" rx="14" ry="3.5" fill="rgba(0,0,0,0.18)"/>
+                                <rect x="5" y="15" width="26" height="15" rx="3.5" fill="#8c5b36" stroke="#5a381e" stroke-width="1.2"/>
+                                <line x1="5" y1="21" x2="31" y2="21" stroke="#5a381e" stroke-width="0.9" opacity="0.6"/>
+                                <rect x="9" y="15" width="3" height="15" fill="#c99738"/>
+                                <rect x="24" y="15" width="3" height="15" fill="#c99738"/>
+                                <g class="pf-stash-lid">
+                                    <path d="M4 16C4 10 9 6.5 18 6.5C27 6.5 32 10 32 16H4Z" fill="#a46d42" stroke="#5a381e" stroke-width="1.2"/>
+                                    <rect x="9" y="7" width="3" height="9" fill="#c99738"/>
+                                    <rect x="24" y="7" width="3" height="9" fill="#c99738"/>
+                                    <path class="pf-stash-sprout" d="M18 6.5C18 3 22 2 24 3.5C24.5 5.5 21.5 6.5 18 6.5Z" fill="#78b948" stroke="#48782a" stroke-width="0.8"/>
+                                </g>
+                                <rect x="16" y="14" width="4" height="5.5" rx="1.2" fill="#ffe066" stroke="#b38600" stroke-width="0.8"/>
+                                <circle cx="18" cy="16.5" r="0.9" fill="#664d00"/>
+                            </g>
+                        </svg>
+                    </div>
+                    <div class="pf-stash-label">
+                        {#if drag?.overStash}
+                            <span class="pf-stash-text highlight">Release to stow</span>
+                        {:else if drag?.isDragging}
+                            <span class="pf-stash-text ready">Drop to stow</span>
+                        {:else}
+                            <span class="pf-stash-text idle">Stash</span>
                         {/if}
                     </div>
                 </div>
-            {/if}
 
-            {#if placingKey || movingId}
-                <div class="mode-banner" role="status">
-                    <span>{placingKey ? `Choose an empty tile for ${placingName}` : 'Choose an empty tile to move it to'}</span>
-                    <button on:click|stopPropagation={cancelModes}>Done</button>
-                </div>
-            {/if}
+                <!-- Floating Drag Preview with Bouncy Lift Animation -->
+                {#if drag && drag.isDragging}
+                    <div
+                        class="pf-drag-preview"
+                        class:lifting={drag.isLifting}
+                        class:stashing={drag.stashing}
+                        class:landing={drag.landing}
+                        class:over-stash={drag.overStash}
+                        style="left: {drag.frameX}px; top: {drag.frameY}px;"
+                    >
+                        <div class="pf-drag-shadow"></div>
+                        <div class="pf-drag-item">
+                            {@html getItemSprite(drag.item)}
+                            {#if isRipePlot(drag.item)}
+                                <span class="pf-drag-badge">🌾</span>
+                            {:else if drag.item.level > 1}
+                                <span class="pf-drag-badge stars">★{drag.item.level}</span>
+                            {/if}
+                        </div>
+                    </div>
+                {/if}
+
+                {#if placingKey || movingId}
+                    <div class="mode-banner" role="status">
+                        <span>{placingKey ? `Choose an empty tile for ${placingName}` : 'Choose an empty tile to move it to'}</span>
+                        <button on:click|stopPropagation={cancelModes}>Done</button>
+                    </div>
+                {/if}
+            </div>
         </div>
 
         <div class="side">
@@ -864,6 +1140,7 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
     display: flex;
     flex-direction: column;
     gap: var(--pf-space-2);
+    min-width: 0;
 }
 .village-head {
     display: flex;
@@ -962,7 +1239,11 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
     flex-direction: row;
     align-items: flex-start;
 }
-.full .scene-frame {
+.map-column {
+    position: relative;
+    min-width: 0;
+}
+.full .map-column {
     flex: 1 1 auto;
     min-width: 0;
 }
@@ -970,14 +1251,60 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
     width: 300px;
     flex-shrink: 0;
 }
+.scene-zoom {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--pf-space-1);
+    max-width: calc(100% - 16px);
+    margin: 0;
+    padding: 4px;
+    border: 1px solid var(--pf-hairline);
+    border-radius: var(--pf-radius-m);
+    background: var(--background-primary);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+.scene-zoom output {
+    min-width: 3.5em;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+}
+.scene-zoom button:focus-visible {
+    outline: 2px solid var(--interactive-accent);
+    outline-offset: 2px;
+}
+.scene-viewport {
+    position: relative;
+    min-width: 0;
+    width: 100%;
+}
 .scene-frame {
     position: relative;
+    min-width: 0;
+    width: 100%;
+    max-height: min(65vh, 640px);
     border-radius: var(--pf-radius-l);
-    overflow: hidden;
+    overflow: auto;
     border: 1px solid var(--pf-hairline);
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.1);
     touch-action: none;
 }
+.scene-content {
+    position: relative;
+    min-width: 100%;
+    width: 100%;
+    transform: scale(var(--village-zoom, 1));
+    transform-origin: top left;
+    transition: transform 180ms ease-out;
+    will-change: transform;
+}
+.scene-frame.zooming .scene-content { pointer-events: none; }
+.scene-frame.pinching .scene-content { transition: none; }
 .scene-frame:focus { outline: none; }
 .scene-frame:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
 .scene-frame.placing { box-shadow: 0 0 0 2px var(--interactive-accent); }
@@ -1247,6 +1574,7 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
 /* While placing or moving, clicks go to the tiles, not to whoever stands on them */
 .scene-frame.placing :global(.pf-actor),
 .scene-frame.placing :global(.pf-pickup) { pointer-events: none; }
+.scene-viewport .pf-stash-target { z-index: 15; }
 .life-layer {
     position: absolute;
     inset: 0;
@@ -1532,4 +1860,13 @@ $: isHeart = !!selected && selected.itemType === 'tree' && g.heartTree?.itemId =
 }
 .land button { font-size: var(--pf-text-footnote); padding: 3px 8px; font-variant-numeric: tabular-nums; }
 .insp-actions .primary :global(svg), .land button :global(svg) { width: 13px; height: 13px; vertical-align: -2px; }
+
+@container (max-width: 700px) {
+    .full .layout { flex-direction: column; }
+    .full .map-column { width: 100%; }
+    .full .side { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .scene-content { transition: none; }
+}
 </style>
