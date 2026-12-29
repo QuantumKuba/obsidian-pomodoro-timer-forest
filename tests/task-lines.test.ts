@@ -55,3 +55,10 @@ for (const format of ['TASKS', 'DATAVIEW'] as const) {
         assert.ok(editTaskLine(line + '\r', { actual: 1 }, format).endsWith('\r'))
     })
 }
+
+test('tasks with Kanban dates are found, and their pomodoros counted in place', () => {
+    assert.equal(locateTaskLine(['- [ ] Else', '- [ ] Write @{2026-12-30} @@{14:00}'], task(0, 'Write'), 'TASKS'), 1)
+    const line = '- [ ] Plan [🍅:: 2/4] @{2026-12-30} ^cd34'
+    assert.deepEqual(readPomodoros(line, 'TASKS'), { actual: 2, expected: 4 })
+    assert.equal(editTaskLine(line, { actual: 3 }, 'TASKS'), '- [ ] Plan [🍅:: 3/4] @{2026-12-30} ^cd34')
+})

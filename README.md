@@ -81,7 +81,7 @@ Most Pomodoro apps assume you'll stick to the schedule. This one is built around
 
 - **Time you can see.** The tree grows with the countdown, so 25 minutes is something you watch happen instead of a number you ignore.
 - **Rewards right away.** Sunlight, Coins and XP the moment a session ends, with every bonus listed.
-- **Hyperfocus mode.** When the timer ends mid-flow, keep going. It counts up instead of cutting you off, never withers your tree, nudges you to drink water every 30 minutes, and lets you leave a "where was I" note for later.
+- **Hyperfocus mode.** When the timer ends mid-flow, keep going. It counts up instead of cutting you off, never withers your tree, nudges you to drink water every 45 minutes, and lets you leave a "where was I" note for later.
 - **Streaks that sleep instead of breaking.** Miss a few days and the village naps under a bit of mist. One session wakes it up. Nothing is lost.
 - **Done early? Harvest early.** Finished in 12 minutes? Tick the task off and keep 75% of the reward.
 - **Start from the task.** Press play on any `- [ ]` task or Kanban card, so starting is one click.
@@ -105,7 +105,38 @@ Plan in lanes, press play on a card to focus on it, and get paid when it reaches
   <img src="docs/images/board.png" alt="A board with five lanes, a card in focus with its timer running, and a reward rising from a finished card" width="100%">
 </p>
 
-Board statistics, a light theme and a phone layout are in [the guide](docs/GUIDE.md#kanban-boards).
+Boards fit a split pane and a phone too. When the lanes don't all fit, step through them with tabs, the mouse wheel or a swipe, or drop a card straight on a lane's tab.
+
+<table>
+  <tr>
+    <td width="68%" valign="top"><img src="docs/images/board-split.png" alt="A board in a split pane: a row of lane tabs with previous and next buttons above the lanes that fit"></td>
+    <td width="32%" valign="top"><img src="docs/images/board-phone.png" alt="The same board on a phone, one lane at a time with tabs for the others"></td>
+  </tr>
+  <tr>
+    <td><sub>In a split pane</sub></td>
+    <td><sub>On a phone</sub></td>
+  </tr>
+</table>
+
+Board statistics, the light theme and more are in [the guide](docs/GUIDE.md#kanban-boards).
+
+## Plan your day in blocks
+
+<sub>New in 1.7</sub>
+
+Drag a card or a task onto a time, press play when it comes up, and earn a little extra for keeping to the plan. Blocks are plain list items in your daily notes, in the format [Day Planner](https://github.com/ivan-lednev/obsidian-day-planner) reads. Off until you turn it on in the settings.
+
+<p align="center">
+  <img src="docs/images/plan-day.png" alt="The day plan: open tasks beside the day's blocks, with the current block highlighted" width="100%">
+</p>
+
+Open it next to a board to drag cards straight into your day.
+
+<p align="center">
+  <img src="docs/images/plan-board.png" alt="A board with the day plan beside it: planned cards show their time, and the plan shows the day's blocks" width="100%">
+</p>
+
+The week view, touch controls and shortcuts are in [the guide](docs/GUIDE.md#time-blocking-plan-your-day).
 
 ## Right in your sidebar
 

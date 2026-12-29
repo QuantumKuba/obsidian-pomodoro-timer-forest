@@ -1,8 +1,8 @@
-import { type TimerState, type Mode } from 'Timer'
+import type { TimerState, Mode } from 'Timer'
 import * as utils from 'utils'
-import PomodoroTimerPlugin from 'main'
+import type PomodoroTimerPlugin from 'main'
 import { TFile, Notice, moment } from 'obsidian'
-import { type TaskItem } from 'Tasks'
+import type { TaskItem } from 'Tasks'
 
 export type TimerLog = {
     duration: number
@@ -162,8 +162,8 @@ export default class Logger {
                 return ''
             }
 
-            let begin = moment(log.begin)
-            let end = moment(log.end)
+            const begin = moment(log.begin)
+            const end = moment(log.end)
             if (settings.logFormat === 'SIMPLE') {
                 const tag = log.hyperfocus ? 'HYPERFOCUS' : log.mode
                 const note = log.breadcrumb ? ` · next: ${log.breadcrumb}` : ''

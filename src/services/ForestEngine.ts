@@ -27,6 +27,7 @@ import {
     FLORA_SPECIES,
     GARDEN_PLOT_ID,
     HOMESTEAD_BUILDINGS,
+    isOffered,
     LAND_EXPANSIONS,
     TREE_MAX_LEVEL,
     charterLandmark,
@@ -60,6 +61,7 @@ import {
     earlyHarvestMinMinutes,
     formatMinutes,
     generateQuestBoard,
+    KEPT_PLAN_PCT,
     hyperfocusGrowthRatio,
     hyperfocusReward,
     hyperfocusStage,
@@ -318,6 +320,7 @@ export default class ForestEngine {
                 g.questBoard = generateQuestBoard(today, settings.dailyGoal || 4, settings.workLen || 25, {
                     boards: Object.keys(g.boards || {}).length > 0,
                     island: toward ? islandName(toward) : undefined,
+                    plan: settings.timeBlocking,
                 })
             }
             g.lastVisitDate = today
@@ -588,7 +591,7 @@ export default class ForestEngine {
             this.progressQuests(g, 'sessions', pomodorosEarned)
             this.progressQuests(g, 'minutes', durationMinutes)
             if (newTree.taskText) this.progressQuests(g, 'linked_task', 1)
-            if (currentPlant?.autoTagged || (taskContext?.tags?.length ?? 0) > 0) this.progressQuests(g, 'tagged_session', 1)
+            if (currentPlant?.autoTagged || tags.length > 0) this.progressQuests(g, 'tagged_session', 1)
 
             this.progressRequests(g, 'trees', 1)
             this.progressRequests(g, 'species', 1, { speciesId })
@@ -756,6 +759,18 @@ export default class ForestEngine {
         const hour = new Date().getHours()
         if (hour >= 19 || hour < 5) pctLine('🏮 Lanterns (evening)', perkValue(g.homestead, 'night_sunlight_pct'), 'sun')
         pctLine('🪣 Village Well', perkValue(g.homestead, 'coins_pct'), 'coin')
+        const kept = this.plugin.plan?.keptBlock(minutes)
+        if (kept) {
+            pctLine('🕰️ Kept to your plan', KEPT_PLAN_PCT + perkValue(g.homestead, 'plan_sunlight_pct'), 'sun')
+            // Each block counts once, however many sessions it takes
+            const log = this.todayLog(g)
+            const key = `${kept.start}|${kept.label}`
+            if (!log.keptBlocks?.includes(key)) {
+                log.keptBlocks = [...(log.keptBlocks ?? []), key]
+                g.lifetimeStats.blocksKept = (g.lifetimeStats.blocksKept || 0) + 1
+                this.progressQuests(g, 'plan_block', 1)
+            }
+        }
         // Work on a subject that has an island of its own pays a little more, the more it is mastered
         const boon = ctx ? islandBoon(g, ctx) : null
         if (boon) pctLine(`🏝️ ${islandName(boon.island)} (${masteryTitle(boon.island.level).toLowerCase()})`, boon.pct, 'sun')
@@ -1001,6 +1016,12 @@ export default class ForestEngine {
             const board = (g.boards[path] ??= emptyBoard(title))
             board.title = title
             board.cards = next
+            // A card that got a new key was still paid for today
+            const rewarded = g.rewardedTaskKeys
+            for (const [from, to] of renames) {
+                const i = rewarded?.keys.indexOf(`${path}::${from}`) ?? -1
+                if (rewarded && i >= 0) rewarded.keys[i] = `${path}::${to}`
+            }
         })
     }
 
@@ -1426,7 +1447,7 @@ export default class ForestEngine {
             }
         }
         for (const sp of FLORA_SPECIES) if (sp.unlockLevel > levelBefore && sp.unlockLevel <= levelAfter) unlocks.push(`🌳 ${sp.name} in the nursery`)
-        for (const b of HOMESTEAD_BUILDINGS) if (b.unlockLevel > levelBefore && b.unlockLevel <= levelAfter) unlocks.push(`🏗️ ${b.name} in the market`)
+        for (const b of HOMESTEAD_BUILDINGS) if (isOffered(b, this.settings().timeBlocking) && b.unlockLevel > levelBefore && b.unlockLevel <= levelAfter) unlocks.push(`🏗️ ${b.name} in the market`)
         for (const land of LAND_EXPANSIONS) if (land.unlockLevel > levelBefore && land.unlockLevel <= levelAfter) unlocks.push(`🧭 Land expansion to ${land.size}×${land.size}`)
         for (const crop of CROPS) if (crop.unlockLevel > levelBefore && crop.unlockLevel <= levelAfter) unlocks.push(`${crop.icon} ${crop.name} for your garden plots`)
 

@@ -1,4 +1,4 @@
-import { type TaskItem } from 'Tasks'
+import type { TaskItem } from 'Tasks'
 import type PomodoroTimerPlugin from 'main'
 import { TFile, Keymap } from 'obsidian'
 import {
@@ -88,7 +88,8 @@ export default class TaskTracker implements TaskTrackerStore {
                 const pinned = this.state.pinned.includes(oldPath)
                     ? this.state.pinned.map((p) => (p === oldPath ? file.path : p))
                     : null
-                if (!pinned && this.state.task?.path !== oldPath) return
+                // Obsidian has already put the new path on the current note's file
+                if (!pinned && this.state.task?.path !== oldPath && this.state.file?.path !== file.path) return
                 this.store.update((state) => ({
                     ...state,
                     pinned: pinned ?? state.pinned,
@@ -196,7 +197,7 @@ export default class TaskTracker implements TaskTrackerStore {
     }
 
     /** Gives the task a block id in its note, so it can be found again after the note changes. */
-    private async ensureBlockId(task: TaskItem) {
+    public async ensureBlockId(task: TaskItem) {
         const file = this.plugin.app.vault.getAbstractFileByPath(task.path)
         if (!(file instanceof TFile) || file.extension !== 'md') return
         const format = this.plugin.getSettings().taskFormat
@@ -227,7 +228,7 @@ export default class TaskTracker implements TaskTrackerStore {
     }
 
     public openTask = (event: MouseEvent, task: TaskItem) => {
-        let file = this.plugin.app.vault.getAbstractFileByPath(task.path)
+        const file = this.plugin.app.vault.getAbstractFileByPath(task.path)
         if (file && file instanceof TFile && task.line >= 0) {
             const leaf = this.plugin.app.workspace.getLeaf(
                 Keymap.isModEvent(event),
@@ -237,7 +238,7 @@ export default class TaskTracker implements TaskTrackerStore {
     }
 
     public destroy() {
-        for (let unsub of this.unsubscribers) {
+        for (const unsub of this.unsubscribers) {
             unsub()
         }
     }

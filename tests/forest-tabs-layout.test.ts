@@ -47,3 +47,16 @@ test('interactive tab controls expose pressed state', () => {
     assert.match(isles, /aria-pressed=\{selectedId === isle\.id\}/)
     assert.match(journey, /disabled=\{!allDone \|\| board\.chestClaimed\}/)
 })
+
+test('texts that depend on the time follow the clock while a view stays open', () => {
+    assert.match(readFileSync('src/forest/ForestComponent.svelte', 'utf8'), /\{greeting\(\$clockMinute\)\}/)
+    assert.match(readFileSync('src/forest/JourneyTab.svelte', 'utf8'), /\{hoursUntilMidnight\(\$clockMinute\)\}/)
+    assert.match(readFileSync('src/forest/GroveTab.svelte', 'utf8'), /if \(selectedDateKey === lastToday\) selectedDateKey = todayKey/)
+})
+
+test('the reward card takes focus as a dialog and hands it back when closed', () => {
+    const card = readFileSync('src/forest/RewardToasts.svelte', 'utf8')
+    assert.match(card, /role="dialog"\s+tabindex="-1"\s+aria-labelledby=/)
+    assert.match(card, /e\.key === 'Escape' && \(e\.stopPropagation\(\), closeCard\(\)\)/)
+    assert.match(card, /returnTo\?\.focus\(\)/)
+})

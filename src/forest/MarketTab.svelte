@@ -1,7 +1,7 @@
 <script lang="ts">
 import { createEventDispatcher } from 'svelte'
-import { gamificationStore, pluginInstance, levelInfo } from '../stores'
-import { FLORA_SPECIES, HOMESTEAD_BUILDINGS } from '../assets/floraCatalog'
+import { gamificationStore, pluginInstance, levelInfo, settings } from '../stores'
+import { FLORA_SPECIES, HOMESTEAD_BUILDINGS, isOffered } from '../assets/floraCatalog'
 import { perkText } from '../services/Progression'
 import { CHARTER_RANKS } from '../services/Charter'
 import { ICONS } from '../assets/floraAssets'
@@ -87,7 +87,7 @@ function placedCount(id: string): number {
     {:else}
         <p class="hint">Buildings grant lasting perks that grow with upgrades. Paths, brooks and decorations can be bought as often as you like. Garden plots grow crops while you focus.</p>
         <div class="grid">
-            {#each HOMESTEAD_BUILDINGS.filter((b) => !b.charterRank) as b (b.id)}
+            {#each HOMESTEAD_BUILDINGS.filter((b) => !b.charterRank && (isOffered(b, $settings.timeBlocking) || g.unlockedBuildings.includes(b.id))) as b (b.id)}
                 {@const owned = b.unique && g.unlockedBuildings.includes(b.id)}
                 {@const locked = level < b.unlockLevel}
                 {@const afford = g.sunlight >= b.sunlightCost && g.coins >= b.coinsCost}

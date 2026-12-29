@@ -42,6 +42,7 @@ export type PerkKind =
     | 'crop_growth_pct' // crops in garden plots grow % faster
     | 'first_tree_coins' // flat coins with the first tree of the day
     | 'request_slots' // more neighbours' requests can be open at once
+    | 'plan_sunlight_pct' // +% sunlight for sessions that keep to a planned time block
 
 export interface BuildingPerk {
     kind: PerkKind
@@ -124,6 +125,8 @@ export interface DailyForestLog {
     earlyHarvests?: number
     /** Cards finished on Kanban boards (they count as tasks too). */
     cardsCompleted?: number
+    /** Time blocks that were focused on as planned, each once, as `start|label`. */
+    keptBlocks?: string[]
 }
 
 /** What a board lane is for: waiting, being worked on, or finished. */
@@ -216,6 +219,7 @@ export type QuestKind =
     | 'tagged_session'
     | 'cards'
     | 'card_focus'
+    | 'plan_block'
 
 export interface DailyQuest {
     id: string
@@ -382,6 +386,8 @@ export interface GamificationData {
         /** Islands reached by a finished bridge, and focus minutes laid into bridges and mastery. */
         islandsReached: number
         islandMinutes: number
+        /** Planned time blocks focused on at their time. */
+        blocksKept: number
     }
     preferences: {
         hardcoreMode: boolean // withers tree if aborted

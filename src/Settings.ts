@@ -1,6 +1,7 @@
 import type PomodoroTimerPlugin from 'main'
 import { PluginSettingTab, Setting, moment, type SettingDefinitionItem } from 'obsidian'
-import type { Unsubscriber } from 'svelte/motion'
+import type { Unsubscriber } from 'svelte/store'
+import { clock } from 'tasks/dates'
 import { writable, type Writable } from 'svelte/store'
 import {
     appHasDailyNotesPluginLoaded,
@@ -67,6 +68,29 @@ export interface Settings {
     hyperfocusBreadcrumb: boolean
     /** Suggest a longer recovery break after a deep hyperfocus session */
     hyperfocusRecoveryBreak: boolean
+    /** Plan the day in time blocks, kept in the daily notes. Off: nothing is read or shown. */
+    timeBlocking: boolean
+    /** The heading in the daily note the blocks are listed under. */
+    planHeading: string
+    /** Hours of the day that are planned (0–23, 1–24). */
+    planDayStart: number
+    planDayEnd: number
+    /** Tell when a block begins. */
+    planNotice: boolean
+}
+
+/** A day: longer than any session, short enough that a slipped digit cannot stick. */
+export const MAX_MINUTES = 1440
+const MIN_VALUES = { workLen: 1, breakLen: 0, dailyGoal: 1, hyperfocusCapMin: 1, hyperfocusCheckInMin: 0, boardStaleDays: 0, planDayStart: 0, planDayEnd: 1 }
+
+/** Settings from disk with defaults filled in. A number the timer cannot work with goes back to its default. */
+export function cleanSettings(raw: Partial<Settings>): Settings {
+    const out: Settings = { ...PomodoroSettings.DEFAULT_SETTINGS, ...raw }
+    for (const key of Object.keys(MIN_VALUES) as (keyof typeof MIN_VALUES)[]) {
+        const n: unknown = out[key]
+        if (!(typeof n === 'number' && n >= MIN_VALUES[key] && n <= MAX_MINUTES)) out[key] = PomodoroSettings.DEFAULT_SETTINGS[key]
+    }
+    return out
 }
 
 export default class PomodoroSettings extends PluginSettingTab {
@@ -106,6 +130,11 @@ export default class PomodoroSettings extends PluginSettingTab {
         hyperfocusCheckInStyle: 'quiet',
         hyperfocusBreadcrumb: true,
         hyperfocusRecoveryBreak: true,
+        timeBlocking: false,
+        planHeading: 'Day planner',
+        planDayStart: 8,
+        planDayEnd: 18,
+        planNotice: true,
     }
 
     static settings: Writable<Settings> = writable(
@@ -175,18 +204,19 @@ export default class PomodoroSettings extends PluginSettingTab {
                 .addText((text) => {
                     text.inputEl.type = 'number'
                     text.inputEl.min = String(min)
+                    text.inputEl.max = String(MAX_MINUTES)
                     text.inputEl.inputMode = 'numeric'
                     text.setPlaceholder(String(PomodoroSettings.DEFAULT_SETTINGS[key]))
                     text.setValue(String(this._settings[key]))
                     text.onChange((value) => {
                         const n = parseInt(value)
-                        if (n >= min) this.updateSettings({ [key]: n })
+                        if (n >= min && n <= MAX_MINUTES) this.updateSettings({ [key]: n })
                     })
                     // An empty or invalid entry snaps back to the saved value
                     text.inputEl.addEventListener('blur', () => text.setValue(String(this._settings[key])))
                 })
-        minutes('workLen', 'Focus length', 'Minutes in a focus session.', 1)
-        minutes('breakLen', 'Break length', 'Minutes in a break.', 0)
+        minutes('workLen', 'Focus length', 'Minutes in a focus session.', MIN_VALUES.workLen)
+        minutes('breakLen', 'Break length', 'Minutes in a break. 0 skips breaks.', MIN_VALUES.breakLen)
 
         new Setting(containerEl)
             .setName('Auto-start next session')
@@ -327,7 +357,7 @@ export default class PomodoroSettings extends PluginSettingTab {
 
         new Setting(containerEl)
             .setName('Lower frame rate')
-            .setDesc('Uses less CPU. Also pauses the village animations.')
+            .setDesc('Uses less CPU. Also stills the timer dial and the village.')
             .addToggle((toggle) => {
                 toggle.setValue(this._settings.lowFps)
                 toggle.onChange((value) => {
@@ -520,6 +550,67 @@ export default class PomodoroSettings extends PluginSettingTab {
                     this.updateSettings({ boardStaleDays: value })
                 })
             })
+
+        new Setting(containerEl).setHeading().setName('Time blocking')
+
+        new Setting(containerEl)
+            .setName('Plan the day in time blocks')
+            .setDesc(
+                'Adds a day plan where tasks and board cards get a time of day. Blocks are list items in your daily notes, in the same format as the Day Planner plugin. Off, nothing is read or shown.',
+            )
+            .addToggle((toggle) => {
+                toggle.setValue(this._settings.timeBlocking)
+                toggle.onChange((value) => {
+                    this.updateSettings({ timeBlocking: value }, true)
+                })
+            })
+
+        if (this._settings.timeBlocking) {
+            if (!appHasDailyNotesPluginLoaded()) {
+                new Setting(containerEl).setName('Daily notes are off').setDesc('Turn on the Daily notes core plugin (or Periodic Notes): the plan is kept there.')
+            }
+            new Setting(containerEl)
+                .setName('Heading in the daily note')
+                .setDesc('Blocks are listed under this heading. It is added when a note does not have it.')
+                .addText((text) => {
+                    text.setPlaceholder('Day planner')
+                    text.setValue(this._settings.planHeading)
+                    text.onChange((value) => {
+                        this.updateSettings({ planHeading: value.replace(/^#+\s*/, '').trim() || PomodoroSettings.DEFAULT_SETTINGS.planHeading })
+                    })
+                })
+            const hours = (from: number, to: number) =>
+                Object.fromEntries(Array.from({ length: to - from + 1 }, (_, i) => [String(from + i), clock((from + i) * 60)]))
+            new Setting(containerEl)
+                .setName('Planned hours')
+                .setDesc('Tasks are placed from the first hour on, and free time is counted up to the second.')
+                .addDropdown((dropdown) => {
+                    dropdown.selectEl.setAttr('aria-label', 'First hour')
+                    dropdown.addOptions(hours(0, 22))
+                    dropdown.setValue(String(this._settings.planDayStart))
+                    dropdown.onChange((value) => {
+                        const start = Number(value)
+                        this.updateSettings({ planDayStart: start, planDayEnd: Math.max(start + 1, this._settings.planDayEnd) }, true)
+                    })
+                })
+                .addDropdown((dropdown) => {
+                    dropdown.selectEl.setAttr('aria-label', 'Last hour')
+                    dropdown.addOptions(hours(this._settings.planDayStart + 1, 24))
+                    dropdown.setValue(String(this._settings.planDayEnd))
+                    dropdown.onChange((value) => {
+                        this.updateSettings({ planDayEnd: Number(value) })
+                    })
+                })
+            new Setting(containerEl)
+                .setName('Tell me when a block begins')
+                .setDesc('Uses the notifications and sound set above. Select the message to start focusing.')
+                .addToggle((toggle) => {
+                    toggle.setValue(this._settings.planNotice)
+                    toggle.onChange((value) => {
+                        this.updateSettings({ planNotice: value })
+                    })
+                })
+        }
 
         new Setting(containerEl).setHeading().setName('Session log')
 

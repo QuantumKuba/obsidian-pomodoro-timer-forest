@@ -59,21 +59,13 @@ export function addTagToCardText(text: string, rawTag: string): string {
 export function removeTagFromCardText(text: string, rawTag: string): string {
     const want = normalizeTag(rawTag)
     if (!want) return text
-    const re = new RegExp(`(^|[ \\t])${escapeRegex(want)}(?=$|[\\s!@#$%^&*(),.?":{}|<>\\[\\]])`, 'giu')
+    const tag = `${escapeRegex(want)}(?=$|[\\s!@#$%^&*(),.?":{}|<>\\[\\]])`
+    // The space around the tag goes with it; every other space is part of the card
+    const leading = new RegExp(`^([ \\t]*)(?:${tag}[ \\t]*)+`, 'gimu')
     return text
-        .split('\n')
-        .map((line) => {
-            const leadMatch = line.match(/^(\s*)/)
-            const lead = leadMatch ? leadMatch[1] : ''
-            const body = line.slice(lead.length)
-            const cleaned = body
-                .replace(re, (_m, sep: string) => sep)
-                .replace(/[ \t]{2,}/g, ' ')
-                .trim()
-            return cleaned ? `${lead}${cleaned}` : ''
-        })
-        .join('\n')
-        .replace(/^\n+|\n+$/g, '')
+        .replace(leading, '$1')
+        .replace(new RegExp(`[ \\t]+${tag}`, 'giu'), '')
+        .trim()
 }
 
 export function toggleTagInCardText(text: string, rawTag: string): string {
@@ -85,9 +77,8 @@ export function withPriority(line: string, priority: Priority, format: TaskForma
     const blockMatch = line.match(/\s+\^[a-zA-Z0-9-]+\s*$/)
     const blockId = blockMatch ? blockMatch[0] : ''
     let head = (blockMatch && blockMatch.index !== undefined ? line.slice(0, blockMatch.index) : line)
-        .replace(/[🔺⏫🔼🔽⏬]️?/gu, '')
-        .replace(/\[priority::\s*(?:highest|high|medium|low|lowest)\s*\]/giu, '')
-        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/[ \t]*[🔺⏫🔼🔽⏬]️?/gu, '')
+        .replace(/[ \t]*\[priority::\s*(?:highest|high|medium|low|lowest)\s*\]/giu, '')
         .trimEnd()
     if (priority) {
         const token = PRIORITY_OUTPUT[priority][format]

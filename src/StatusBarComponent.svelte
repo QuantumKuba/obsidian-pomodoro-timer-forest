@@ -1,28 +1,22 @@
 <script lang="ts">
 import { settings } from 'stores'
 import { setTooltip, Menu } from 'obsidian'
-import Timer, { type Mode } from 'Timer'
+import type Timer from 'Timer'
 
 export let store: Timer
 let statusbar: HTMLElement
-let mode: Mode | undefined
 
 const toggleTimer = () => {
     store.toggleTimer()
 }
 
-$: {
-    if (statusbar) {
-        mode = $store.mode
-        // setTooltip also sets aria-label, so this is the screen-reader name too
-        const tooltip =
-            ($store.hyperfocus
-                ? `Hyperfocus, ${$store.elapsedHuman} so far`
-                : `${mode === 'WORK' ? 'Focus' : 'Break'}, ${$store.remained.human} left`) +
-            ($store.inSession && !$store.running ? ', paused' : '')
-        setTooltip(statusbar, tooltip, { delay: 300, placement: 'top' })
-    }
-}
+$: tooltip =
+    ($store.hyperfocus
+        ? `Hyperfocus, ${$store.elapsedHuman} so far`
+        : `${$store.mode === 'WORK' ? 'Focus' : 'Break'}, ${$store.remained.human} left`) +
+    ($store.inSession && !$store.running ? ', paused' : '')
+// setTooltip also sets aria-label, so this is the screen-reader name too
+$: if (statusbar) setTooltip(statusbar, tooltip, { delay: 300, placement: 'top' })
 
 const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Enter' || e.key === ' ') {

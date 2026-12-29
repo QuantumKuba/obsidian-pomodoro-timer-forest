@@ -1,12 +1,14 @@
-import { ItemView, WorkspaceLeaf } from 'obsidian'
+import { mount, unmount } from 'svelte'
+import type { WorkspaceLeaf } from 'obsidian'
+import { ItemView } from 'obsidian'
 import TimerComponent from './TimerViewComponent.svelte'
-import PomodoroTimerPlugin from 'main'
+import type PomodoroTimerPlugin from 'main'
 import { MarkdownRenderer } from 'obsidian'
 
 export const VIEW_TYPE_TIMER = 'timer-view'
 
 export class TimerView extends ItemView {
-    private component?: TimerComponent
+    private component?: ReturnType<typeof mount>
     private plugin
 
     constructor(plugin: PomodoroTimerPlugin, leaf: WorkspaceLeaf) {
@@ -29,7 +31,7 @@ export class TimerView extends ItemView {
 
     async onOpen() {
         await this.plugin.ready
-        this.component = new TimerComponent({
+        this.component = mount(TimerComponent, {
             target: this.contentEl,
             props: {
                 timer: this.plugin.timer!,
@@ -49,6 +51,6 @@ export class TimerView extends ItemView {
     }
 
     async onClose() {
-        this.component?.$destroy()
+        if (this.component) void unmount(this.component)
     }
 }

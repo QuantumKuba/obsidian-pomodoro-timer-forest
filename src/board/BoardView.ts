@@ -1,12 +1,15 @@
-import { Component, Keymap, MarkdownRenderer, Menu, Modal, normalizePath, Notice, Platform, requireApiVersion, Scope, Setting, TextFileView, TFile, WorkspaceLeaf } from 'obsidian'
+import type { Menu, WorkspaceLeaf } from 'obsidian'
+import { Component, Keymap, MarkdownRenderer, Modal, normalizePath, Notice, Platform, requireApiVersion, Scope, Setting, TextFileView, TFile } from 'obsidian'
 import { get, writable } from 'svelte/store'
 import type PomodoroTimerPlugin from '../main'
+import type { TaskItem } from '../Tasks'
 import type { BoardLaneRole } from '../types/forest'
+import { mount, unmount } from 'svelte'
 import BoardApp from './BoardApp.svelte'
 import * as Board from './BoardModel'
 import type { BoardCard, BoardDoc, BoardLane } from './BoardModel'
 import { VIEW_TYPE_BOARD } from './BoardOpening'
-import { boardUsesKanbanDates, cardDueDate, cardIndent, cardToTask, kanbanPluginEnabled, newBlockId, obsidianLanguage, withDue, withEstimate } from './cards'
+import { boardUsesKanbanDates, cardDueDate, cardIndent, cardToTask, kanbanPluginEnabled, mergeCardText, newBlockId, obsidianLanguage, withDue, withEstimate } from './cards'
 import { collectBoardTags, toggleTagInCardText, withPriority, type TagSuggestion } from './tags'
 
 const PRIORITY_RANK: Record<Board.Priority, number> = { highest: 0, high: 1, medium: 2, low: 3, lowest: 4, '': 5 }
@@ -19,10 +22,12 @@ const PRIORITY_RANK: Record<Board.Priority, number> = { highest: 0, high: 1, med
 export class BoardView extends TextFileView {
     public readonly doc = writable<BoardDoc>(Board.parseBoard(''))
     public readonly note = writable<{ path: string; name: string }>({ path: '', name: '' })
-    private component?: BoardApp
+    private component?: ReturnType<typeof mount>
     private undoStack: string[] = []
     private redoStack: string[] = []
     private saveTimer: number | null = null
+    /** Set by the open card editor: saves what is written in it. */
+    public keepDraft: (() => void) | null = null
 
     constructor(
         leaf: WorkspaceLeaf,
@@ -64,13 +69,20 @@ export class BoardView extends TextFileView {
         await this.plugin.ready
         this.contentEl.empty()
         this.contentEl.addClass('pf-board-view')
-        this.component = new BoardApp({ target: this.contentEl, props: { view: this } })
+        this.component = mount(BoardApp, { target: this.contentEl, props: { view: this } })
         this.addAction('file-text', 'Open as markdown', () => void this.openAsMarkdown())
     }
 
     async onClose(): Promise<void> {
+        this.keepDraft?.()
         await this.flush()
-        this.component?.$destroy()
+        if (this.component) void unmount(this.component)
+    }
+
+    async onUnloadFile(file: TFile): Promise<void> {
+        this.keepDraft?.()
+        await this.flush()
+        await super.onUnloadFile(file)
     }
 
     async onRename(file: TFile): Promise<void> {
@@ -111,20 +123,20 @@ export class BoardView extends TextFileView {
         return this.data
     }
 
-    setViewData(data: string, clear: boolean): void {
-        if (!clear && data === this.data) return
+    setViewData(data: string): void {
+        // Obsidian sets this.data before calling this, and only calls it when the text changed.
         // A new note, or a change made outside this view: undo must not write over it
         this.undoStack = []
         this.redoStack = []
         this.data = data
         const doc = Board.parseBoard(data)
         if (this.file) this.note.set({ path: this.file.path, name: this.file.basename })
+        this.doc.set(doc)
         // The frontmatter key was removed in another view: this is a note again
         if (!doc.isBoard && data.trim()) {
             window.setTimeout(() => void this.openAsMarkdown(), 0)
             return
         }
-        this.doc.set(doc)
         if (this.file && doc.isBoard) this.plugin.boardWatcher?.observe(this.file, data)
     }
 
@@ -155,6 +167,8 @@ export class BoardView extends TextFileView {
     private apply(text: string) {
         this.data = text
         this.doc.set(Board.parseBoard(text))
+        // Marks the view as changed, so Obsidian merges a change from outside instead of dropping this one
+        this.requestSave()
         if (this.saveTimer !== null) window.clearTimeout(this.saveTimer)
         this.saveTimer = window.setTimeout(() => {
             this.saveTimer = null
@@ -220,12 +234,20 @@ export class BoardView extends TextFileView {
         this.edit((doc) => Board.addCard(doc, lane, text, { ...this.editOptions, position }))
     }
 
-    public updateCard(key: string, text: string): void {
-        this.onCard(key, (doc, card) => Board.updateCardText(doc, card, text, this.editOptions))
+    /** Saves an edited card. What changed in the note since the editor opened on `before` is kept. */
+    public updateCard(card: BoardCard, before: string, text: string): void {
+        const format = this.plugin.getSettings().taskFormat
+        if (this.card(card.key)) {
+            this.onCard(card.key, (doc, c) => Board.updateCardText(doc, c, text.trim() && mergeCardText(before, text, c.text, format), this.editOptions))
+            return
+        }
+        const added = this.edit((doc) => Board.addCard(doc, Math.min(card.lane, doc.lanes.length - 1), text, this.editOptions))
+        if (added) new Notice('This card was removed from the note while you were editing it. Your text was added as a new card.')
     }
 
     public deleteCard(key: string): void {
-        this.onCard(key, (doc, card) => Board.deleteCard(doc, card))
+        if (!this.onCard(key, (doc, card) => Board.deleteCard(doc, card))) return
+        new Notice(`Card deleted. Undo with ${Platform.isMobile ? 'the board’s options menu' : Platform.isMacOS ? '⌘+Z' : 'Ctrl+Z'}.`)
     }
 
     public archiveCard(key: string): void {
@@ -255,37 +277,11 @@ export class BoardView extends TextFileView {
         new Notice(`Archived ${done.length} finished card${done.length === 1 ? '' : 's'}.`)
     }
 
-    /**
-     * Finishes a card or opens it again. Finishing ticks it off and, with the setting on, moves
-     * it to the top of the first done lane. A card that is done because of its lane is reopened
-     * by moving it back to the first lane that is not a done lane.
-     */
+    /** Finishes a card or opens it again (see Board.toggleCard). */
     public toggleCard(key: string): void {
-        const doc = get(this.doc)
         const card = this.card(key)
         if (!card || card.lane < 0) return
-        const role = this.roleOf(doc.lanes[card.lane])
-        const firstOpen = () => {
-            const active = doc.lanes.findIndex((l) => this.roleOf(l) === 'active')
-            return active >= 0 ? active : doc.lanes.findIndex((l) => this.roleOf(l) !== 'done')
-        }
-        if (Board.cardDone(card, role)) {
-            this.edit((d) => {
-                let text = card.checked ? Board.setCardChecked(d, card, false) : d.lines.join(d.eol)
-                if (role === 'done') {
-                    const to = firstOpen()
-                    if (to >= 0) text = Board.moveCard(Board.parseBoard(text), { lane: card.lane, index: card.index }, { lane: to, index: 0 })
-                }
-                return text
-            })
-            return
-        }
-        const doneLane = doc.lanes.findIndex((l) => this.roleOf(l) === 'done')
-        this.edit((d) => {
-            const text = Board.setCardChecked(d, card, true)
-            if (!this.plugin.getSettings().boardMoveChecked || doneLane < 0 || doneLane === card.lane) return text
-            return Board.moveCard(Board.parseBoard(text), { lane: card.lane, index: card.index }, { lane: doneLane, index: 0 })
-        })
+        this.edit((doc) => Board.toggleCard(doc, card, (l) => this.roleOf(l), this.plugin.getSettings().boardMoveChecked))
     }
 
     public toggleSubtask(key: string, n: number): void {
@@ -382,7 +378,7 @@ export class BoardView extends TextFileView {
             if (!firstLine.includes(`[[${created.basename}]]`)) {
                 this.onCard(key, (d, c) => {
                     const lines = c.text.split('\n')
-                    lines[0] = `[[${created.basename}]] ${lines[0]}`.replace(/\s{2,}/g, ' ').trim()
+                    lines[0] = `[[${created.basename}]] ${lines[0]}`
                     return Board.updateCardText(d, c, lines.join('\n'), this.editOptions)
                 })
             }
@@ -395,30 +391,27 @@ export class BoardView extends TextFileView {
     }
 
     /**
-     * Makes the card the timer's task, and starts a focus session unless one is running. The
-     * card gets a block id first (the Kanban plugin keeps those), so its pomodoros can be
-     * counted wherever it moves.
+     * The card as a task that can be found again wherever it moves: it gets a block id first
+     * when it has none (the Kanban plugin keeps those), and the note is saved.
      */
-    public async focusCard(key: string, start: boolean): Promise<void> {
+    public async cardTask(key: string): Promise<TaskItem | null> {
         const file = this.file
-        const tracker = this.plugin.tracker
-        if (!file || !tracker) return
         let card = this.card(key)
-        if (!card || card.lane < 0) return
+        if (!file || !card || card.lane < 0) return null
         if (!card.blockId) {
             const id = newBlockId(get(this.doc))
             this.onCard(key, (doc, c) => Board.setCardBlockId(doc, c, id))
             card = this.card(`^${id}`)
-            if (!card) return
+            if (!card) return null
         }
         await this.flush()
-        await tracker.active(cardToTask(file, get(this.doc), card, this.plugin.getSettings().taskFormat))
-        const timer = this.plugin.timer
-        if (!start || !timer) return
-        const t = get(timer)
-        if (t.running) return
-        if (!t.inSession && t.mode === 'BREAK') timer.toggleMode()
-        timer.start()
+        return cardToTask(file, get(this.doc), card, this.plugin.getSettings().taskFormat)
+    }
+
+    /** Makes the card the timer's task, and starts a focus session unless one is running. */
+    public async focusCard(key: string, start: boolean): Promise<void> {
+        const task = await this.cardTask(key)
+        if (task) await this.plugin.focusOn(task, start)
     }
 
     // -----------------------------------------------------------------------

@@ -1,10 +1,11 @@
 import { TimerView, VIEW_TYPE_TIMER } from 'TimerView'
 import { HomesteadView, VIEW_TYPE_HOMESTEAD } from 'HomesteadView'
-import { Notice, Plugin, TFile, TFolder, WorkspaceLeaf, normalizePath } from 'obsidian'
+import type { WorkspaceLeaf } from 'obsidian'
+import { Notice, Plugin, TFile, TFolder, normalizePath } from 'obsidian'
 import PomodoroSettings, { type Settings } from 'Settings'
 import StatusBar from 'StatusBarComponent.svelte'
 import Timer from 'Timer'
-import Tasks from 'Tasks'
+import Tasks, { type TaskItem } from 'Tasks'
 import TaskTracker from 'TaskTracker'
 import StorageManager from './services/StorageManager'
 import ForestEngine from './services/ForestEngine'
@@ -12,15 +13,18 @@ import TaskRewardWatcher from './services/TaskRewardWatcher'
 import BoardWatcher from './board/BoardWatcher'
 import BoardOpening, { VIEW_TYPE_BOARD } from './board/BoardOpening'
 import { BoardView } from './board/BoardView'
+import { PlanView, VIEW_TYPE_PLAN } from './plan/PlanView'
 import { BoardPicker } from './board/BoardPicker'
+import PlanService from './plan/PlanService'
 import { newBoardText } from './board/BoardModel'
 import { obsidianLanguage } from './board/cards'
 import { setPlugin, resetStoresForDebug, settings } from './stores'
+import { mount, unmount } from 'svelte'
 import { get } from 'svelte/store'
 
 export default class PomodoroTimerPlugin extends Plugin {
     private settingTab?: PomodoroSettings
-    private statusBar?: StatusBar
+    private statusBar?: ReturnType<typeof mount>
     private statusBarItem?: HTMLElement
     public timer?: Timer
     public tasks?: Tasks
@@ -30,6 +34,7 @@ export default class PomodoroTimerPlugin extends Plugin {
     public taskRewards?: TaskRewardWatcher
     public boardWatcher?: BoardWatcher
     public boardOpening?: BoardOpening
+    public plan?: PlanService
     /** Resolves once saved data is loaded and the timer, tasks and game engine exist. */
     public ready!: Promise<void>
 
@@ -45,11 +50,13 @@ export default class PomodoroTimerPlugin extends Plugin {
         this.registerView(VIEW_TYPE_TIMER, (leaf) => new TimerView(this, leaf))
         this.registerView(VIEW_TYPE_HOMESTEAD, (leaf) => new HomesteadView(this, leaf))
         this.registerView(VIEW_TYPE_BOARD, (leaf) => new BoardView(leaf, this))
+        this.registerView(VIEW_TYPE_PLAN, (leaf) => new PlanView(leaf, this))
         this.registerHoverLinkSource(VIEW_TYPE_BOARD, { display: 'Forest boards', defaultMod: true })
         // Installed once every plugin has loaded, so board notes open where the settings say
         this.boardOpening = new BoardOpening(this)
         this.app.workspace.onLayoutReady(() => this.boardOpening?.install())
         this.registerBoardCommands()
+        this.registerPlanCommands()
 
         this.addRibbonIcon('trees', 'Open Pomodoro timer and village', () => {
             void this.activateView()
@@ -259,6 +266,27 @@ export default class PomodoroTimerPlugin extends Plugin {
         )
     }
 
+    /** Time blocking is optional: its commands only show while it is turned on. */
+    private registerPlanCommands(): void {
+        const command = (id: string, name: string, run: (plan: PlanService) => (() => void) | null) =>
+            this.addCommand({
+                id,
+                name,
+                checkCallback: (checking) => {
+                    const action = this.plan && this.getSettings().timeBlocking ? run(this.plan) : null
+                    if (!action) return false
+                    if (!checking) action()
+                    return true
+                },
+            })
+        command('open-day-plan', 'Open the day plan', () => () => void this.activatePlanView())
+        command('add-time-block', 'Add a time block', (plan) => () => plan.compose())
+        command('focus-current-block', 'Focus on the current time block', (plan) => {
+            const block = plan.currentBlock()
+            return block ? () => void plan.focus(block) : null
+        })
+    }
+
     /** Every board note in the vault, the most recently changed first. */
     public boards(): TFile[] {
         return this.app.vault
@@ -322,9 +350,18 @@ export default class PomodoroTimerPlugin extends Plugin {
         this.tasks = new Tasks(this)
         this.taskRewards = new TaskRewardWatcher(this)
         this.boardWatcher = new BoardWatcher(this)
+        this.plan = new PlanService(this)
+
+        let planIcon: HTMLElement | undefined
+        this.register(
+            settings.subscribe((s) => {
+                if (s.timeBlocking) planIcon ??= this.addRibbonIcon('calendar-clock', 'Open the day plan', () => void this.activatePlanView())
+                planIcon?.toggle(s.timeBlocking)
+            }),
+        )
 
         if (this.statusBarItem) {
-            this.statusBar = new StatusBar({ target: this.statusBarItem, props: { store: this.timer } })
+            this.statusBar = mount(StatusBar, { target: this.statusBarItem, props: { store: this.timer } })
             // An empty clickable slot would still take space and highlight on hover
             this.register(settings.subscribe((s) => this.statusBarItem?.toggle(s.useStatusBarTimer)))
         }
@@ -401,35 +438,61 @@ export default class PomodoroTimerPlugin extends Plugin {
     onunload() {
         // Write anything still waiting in the save debounce
         void this.storageManager?.flush()
-        this.statusBar?.$destroy()
+        if (this.statusBar) void unmount(this.statusBar)
         this.forestEngine?.soundManager?.stopAmbient()
         this.forestEngine?.confettiEngine?.destroy()
         this.settingTab?.unload()
         this.timer?.destroy()
         this.tasks?.destroy()
         this.tracker?.destroy()
+        this.plan?.destroy()
+    }
+
+    /** Makes this the timer's task, and starts a focus session unless one is running. */
+    public async focusOn(task: TaskItem, start = true): Promise<void> {
+        const timer = this.timer
+        // A finished session waiting at time-up belongs to the task it was spent on
+        if (start && timer && get(timer).extendOffered) timer.finishHeldSession()
+        await this.tracker?.active(task)
+        if (start) this.startFocus()
+    }
+
+    /** Starts (or resumes) a focus session on whatever the timer's task is. */
+    public startFocus(): void {
+        const timer = this.timer
+        if (!timer) return
+        const t = get(timer)
+        if (t.running) return
+        if (!t.inSession && t.mode === 'BREAK') timer.toggleMode()
+        timer.start()
     }
 
     async activateView(): Promise<void> {
+        await this.showInSidebar(VIEW_TYPE_TIMER)
+    }
+
+    async activatePlanView(): Promise<void> {
+        await this.showInSidebar(VIEW_TYPE_PLAN)
+    }
+
+    /** Shows a view where it is already open, or in the right sidebar. */
+    private async showInSidebar(type: string): Promise<void> {
         const { workspace } = this.app
         let leaf: WorkspaceLeaf
-        const leaves = workspace.getLeavesOfType(VIEW_TYPE_TIMER)
+        const leaves = workspace.getLeavesOfType(type)
 
         if (leaves.length > 0) {
             leaf = leaves[0]
         } else {
             leaf = workspace.getRightLeaf(false) ?? workspace.getLeaf(true)
             await leaf.setViewState({
-                type: VIEW_TYPE_TIMER,
+                type,
                 active: true,
             })
         }
 
+        // Opens the sidebar it is in when that is closed
         void workspace.revealLeaf(leaf)
-
-        if (workspace.rightSplit?.collapsed) {
-            workspace.rightSplit.expand()
-        }
     }
 
     async activateHomesteadView(): Promise<void> {

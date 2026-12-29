@@ -570,6 +570,26 @@ function lantern(): string {
     return svg(s)
 }
 
+function sundial(): string {
+    let s = shadow(17, 4.6)
+    // round step and pedestal
+    s += E(32, 54.6, 15, 4.6, STONE[0], OL) + E(32, 53, 15, 4.6, STONE[1]) + E(31, 52.6, 11.5, 3.1, STONE[2], ' opacity=".55"')
+    s += P('M27.4 52.4L28.8 38L35.2 38L36.6 52.4Q32 54.4 27.4 52.4Z', STONE[1]) + P('M33.6 38L35.2 38L36.6 52.4Q35.4 53 34.2 53.2Z', STONE[0], false)
+    s += rect(28.9, 38.6, 1.5, 13.4, STONE[2], ' opacity=".7"')
+    // dial plate, tipped towards the viewer
+    s += P('M14.6 33.4A17.4 7 0 0 0 49.4 33.4L49.4 36A17.4 7 0 0 1 14.6 36Z', STONE[0]) + E(32, 33.4, 17.4, 7, STONE[2], OL) + E(32, 33.4, 14.8, 5.8, '#efe6d4')
+    for (let h = 0; h <= 12; h++) {
+        const a = Math.PI * (0.96 + (h / 12) * 1.08)
+        const [c, d] = [Math.cos(a), Math.sin(a)]
+        s += LN(`M${r1(32 + c * 11.4)} ${r1(34.4 + d * 4.5)}L${r1(32 + c * 13.6)} ${r1(34.4 + d * 5.5)}`, '#8a6a3a', h % 3 ? 0.5 : 1)
+    }
+    // the gnomon and the shadow it throws
+    s += P('M32 36.4L43.4 31.6L41.6 30.9Z', '#6b6153', false, ' opacity=".5"')
+    s += P('M31 36.8L33 36.8L32.6 20.6L31.6 20.2Z', GILT) + P('M31.6 20.2L31 36.8L24.6 32.6Z', '#d9a63a') + LN('M31.4 21.6L25.6 32.4', '#ffe9a8', 0.7)
+    s += tuft(18, 55.4, '#ffd24a') + tuft(46.4, 55.6, '#e86a8a')
+    return svg(s)
+}
+
 function toriiGate(): string {
     let s = shadow(23, 4.2)
     for (const x of [17, 42]) {
@@ -998,6 +1018,7 @@ export const BUILDING_SVGS: Record<string, string> = {
     bench: bench(),
     lantern: lantern(),
     windmill: windmill(),
+    sundial: sundial(),
     torii_gate: toriiGate(),
     gazebo: gazebo(),
     bridge: bridge(),

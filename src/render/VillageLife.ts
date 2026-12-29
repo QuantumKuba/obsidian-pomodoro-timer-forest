@@ -72,6 +72,7 @@ const REMARKS: Record<string, string[]> = {
     scarecrow: ['He does good work.'],
     greenhouse: ['It smells wonderful in there.'],
     cabin: ['Home sweet home.'],
+    sundial: ['Right on the hour.'],
 }
 
 /** What villagers say under the Heart Tree, by its stage. Admiring, never a reminder. */
@@ -321,6 +322,8 @@ export default class VillageLife {
         // No point walking anyone around a village nobody is looking at
         this.observer = new IntersectionObserver((entries) => {
             this.onScreen = entries.some((e) => e.isIntersecting)
+            // Nor to run the scene's own animations: browsers keep those going out of view
+            frame.classList.toggle('pf-offscreen', !this.onScreen)
             if (this.onScreen) this.start()
             else this.stop()
         })

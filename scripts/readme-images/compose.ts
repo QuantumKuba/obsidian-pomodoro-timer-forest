@@ -49,13 +49,15 @@ const write = (name: string, html: string) => fs.writeFileSync(`${out}/${name}.h
     const species = FLORA_SPECIES.map((s) => `<div class="mk-tile sp"><div class="art">${s.iconSvg}</div><b>${s.name}</b><span class="mk-pill">Lv ${s.unlockLevel}</span></div>`).join('')
     // Charter landmarks are granted by rank, not bought; charter.png shows them
     const market = HOMESTEAD_BUILDINGS.filter((b) => !b.charterRank)
-    const perks = market.filter((b) => b.perk)
-    const decor = market.filter((b) => !b.perk)
+    // The Sundial comes with time blocking, so it stands with the optional things
+    const isExtra = (b: (typeof market)[number]) => !b.perk || b.id === 'sundial'
+    const perks = market.filter((b) => !isExtra(b))
+    const decor = market.filter(isExtra)
     const bTile = (icon: string, name: string, meta: string, tag: string) =>
         `<div class="mk-tile bd"><div class="ic">${icon}</div><div class="tx"><b>${name}</b><div class="meta">${meta}</div>${tag ? `<span class="tag">${tag}</span>` : ''}</div></div>`
     const buildings = perks.map((b) => bTile(b.iconSvg, b.name, `<span class="mk-pill gold">Lv ${b.unlockLevel}</span>${stars(b.maxLevel)}`, perkTag(b))).join('')
     const crops = `<div class="mk-tile bd"><div class="ic crops">${CROPS.slice(0, 4).map((c) => `<span>${c.icon}</span>`).join('')}</div><div class="tx"><b>${CROPS.length} crops</b><div class="meta"><span class="mk-pill gold">Garden plot</span></div><span class="tag">grow as you focus</span></div></div>`
-    const decorTiles = decor.map((b) => bTile(b.iconSvg, b.name, `<span class="mk-pill gold">Lv ${b.unlockLevel}</span>`, '')).join('')
+    const decorTiles = decor.map((b) => bTile(b.iconSvg, b.name, `<span class="mk-pill gold">Lv ${b.unlockLevel}</span>`, b.perk ? perkTag(b) : '')).join('')
     write('collection', page(1600, 706, `
         body{padding:${T.margin}px}
         h3{display:flex;align-items:baseline;gap:12px;margin:0 0 14px}
@@ -75,7 +77,7 @@ const write = (name: string, html: string) => fs.writeFileSync(`${out}/${name}.h
         .stars{font-size:11px;letter-spacing:1px;color:#e0a526}
         .tag{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:600;color:#5b4a2a}
         .tag svg{width:14px;height:14px;flex:none}
-        .decor{margin-top:10px}
+        .decor{margin-top:10px;grid-template-columns:repeat(7,1fr)}
         `, `<h3><span class="mk-eyebrow">The nursery</span><small>${FLORA_SPECIES.length} species, unlocked as you level up</small></h3><div class="sps">${species}</div>
         <h3><span class="mk-eyebrow">The builders</span><small>buildings with perks that grow as you upgrade them</small></h3><div class="bds">${buildings}</div><div class="bds decor">${decorTiles}${crops}</div>`))
 }

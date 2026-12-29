@@ -1,6 +1,7 @@
 <script lang="ts">
 import type Timer from '../Timer'
 import type TaskTracker from '../TaskTracker'
+import { boardClock } from './context'
 import Icon from '../tasks/Icon.svelte'
 
 export let timer: Timer
@@ -19,8 +20,7 @@ const C = 2 * Math.PI * R
 $: t = $timer
 $: task = $tracker.task
 $: working = t.mode === 'WORK'
-$: ratio = t.count > 0 ? t.elapsed / t.count : 0
-$: time = t.remained.human.replace(/\s/g, '')
+$: ({ time, ratio } = boardClock(t))
 $: here = !!task && task.path === path
 $: label = working ? task?.name || task?.description || 'Focus session' : 'Break'
 $: idle = !t.inSession
@@ -50,7 +50,7 @@ function showCard() {
             <circle cx="12" cy="12" r={R} class="fill" stroke-dasharray={C} stroke-dashoffset={C * (1 - ratio)} transform="rotate(-90 12 12)" />
         </svg>
         <div class="body">
-            <span class="time">{idle ? `${working ? t.workLen : t.breakLen}:00` : time}{#if working && here && topicText && !compact}<span class="topic"> · {boardProject || boardTags[0]}</span>{/if}</span>
+            <span class="time">{time}{#if working && here && topicText && !compact}<span class="topic"> · {boardProject || boardTags[0]}</span>{/if}</span>
             <button class="label" class:link={here} title={here ? `Show this card${topicText ? ` (${topicText})` : ''}` : label} on:click={showCard}>
                 {#if !working}Break{:else if idle}Next: {label}{:else}{label}{/if}
             </button>

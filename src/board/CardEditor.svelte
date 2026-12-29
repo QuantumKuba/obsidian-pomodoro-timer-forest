@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onMount, tick } from 'svelte'
+import { onDestroy, onMount, tick } from 'svelte'
 import { Platform } from 'obsidian'
 import type { BoardCard, Priority } from './BoardModel'
 import { readCardMeta } from './BoardModel'
@@ -28,12 +28,14 @@ export let dateSettings: Record<string, unknown> | undefined = undefined
 export let boardTags: string[] = []
 export let activeTagFilter = ''
 export let placeholder = 'Write a card…'
-export let onSave: (text: string) => void
+/** `before` is the card's text when the editor opened. */
+export let onSave: (text: string, before: string) => void
 export let onClose: () => void
 /** New cards: the editor stays open after adding, for the next one. */
 export let keepOpen = false
 
-let draft = card?.text ?? ''
+const before = card?.text ?? ''
+let draft = before
 let area: HTMLTextAreaElement
 let root: HTMLDivElement
 let tagInput: HTMLInputElement
@@ -87,6 +89,7 @@ function refreshPool() {
 }
 
 onMount(async () => {
+    ctx.view.keepDraft = keep
     refreshPool()
     await tick()
     area?.focus()
@@ -96,6 +99,9 @@ onMount(async () => {
     // Above the keyboard that just opened
     if (mobile) window.setTimeout(() => root?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 250)
 })
+
+// The card moved to another lane or vanished outside: saved after the board has shown that
+onDestroy(() => window.setTimeout(keep, 0))
 
 function grow() {
     if (!area) return
@@ -214,7 +220,7 @@ function onTagSearchKey(e: KeyboardEvent) {
 function save() {
     const text = draft.trim()
     if (keepOpen) {
-        if (text) onSave(text)
+        if (text) onSave(text, before)
         draft = ''
         trigger = null
         dismissedAt = -1
@@ -227,8 +233,27 @@ function save() {
         return
     }
     saved = true
-    if (text !== (card?.text ?? '').trim()) onSave(text)
+    if (text !== before) onSave(text, before)
     onClose()
+}
+
+/** Keeps what was written when the editor closes without Save or Cancel (and closes an empty new-card editor). */
+function keep() {
+    if (saved) return
+    if (!keepOpen) {
+        save()
+        return
+    }
+    saved = true
+    if (draft.trim()) onSave(draft.trim(), before)
+    onClose()
+}
+
+/** Saves, and returns the key the card has now: without a block id, its key is its text. */
+function saveForKey(): string {
+    const { lane, index } = card!
+    save()
+    return ctx.view.getDoc().lanes[lane]?.cards[index]?.key ?? ''
 }
 
 function cancel() {
@@ -277,17 +302,13 @@ function onAreaKeyUp(e: KeyboardEvent) {
     syncTrigger()
 }
 
-/** Clicking elsewhere keeps what was written (and closes an empty new-card editor). */
+/** Clicking elsewhere keeps what was written. */
 function onFocusOut(e: FocusEvent) {
     const next = e.relatedTarget as Node | null
     if (saved || (next && root?.contains(next))) return
     window.setTimeout(() => {
         if (saved || root?.contains(document.activeElement)) return
-        if (keepOpen) {
-            if (draft.trim()) onSave(draft.trim())
-            saved = true
-            onClose()
-        } else save()
+        keep()
     }, 0)
 }
 
@@ -462,8 +483,8 @@ const PRIORITIES: { value: Exclude<Priority, ''>; label: string }[] = [
 
     <div class="actions">
         {#if card}
-            <button type="button" class="icon" aria-label="Focus on this card" on:click={() => { save(); void ctx.view.focusCard(card?.key ?? '', true) }}><Icon name="play" size={12} filled /></button>
-            <button type="button" class="icon" aria-label="Open in the note" on:click={(e) => { save(); void ctx.view.openCardInNote(card?.key ?? '', e) }}><Icon name="file-text" size={13} /></button>
+            <button type="button" class="icon" aria-label="Focus on this card" on:click={() => void ctx.view.focusCard(saveForKey(), true)}><Icon name="play" size={12} filled /></button>
+            <button type="button" class="icon" aria-label="Open in the note" on:click={(e) => void ctx.view.openCardInNote(saveForKey(), e)}><Icon name="file-text" size={13} /></button>
             <button type="button" class="icon" aria-label="Archive this card" on:click={() => { cancel(); ctx.view.archiveCard(card?.key ?? '') }}><Icon name="archive" size={13} /></button>
             <button type="button" class="icon danger" aria-label="Delete this card" on:click={() => { cancel(); ctx.view.deleteCard(card?.key ?? '') }}><Icon name="trash" size={13} /></button>
         {/if}
@@ -864,43 +885,52 @@ textarea:focus-visible {
 :global(body.is-mobile) .pf-editor .tag-add,
 :global(body.is-mobile) .pf-editor .tag-quick,
 :global(body.is-mobile) .pf-editor .pool-chip {
-    min-height: 28px;
+    min-height: 36px;
     font-size: 0.78rem;
 }
+:global(body.is-mobile) .pf-editor .tag-rm {
+    width: 32px;
+    height: 32px;
+    margin: 0 -8px 0 -4px;
+}
 :global(body.is-mobile) .pf-editor .field {
-    min-height: 32px;
+    min-height: 40px;
     height: auto;
     font-size: 0.8rem;
 }
 :global(body.is-mobile) .pf-editor .field.prio {
-    gap: 8px;
-    padding: 0 9px;
+    gap: 14px;
+    padding: 0 9px 0 8px;
 }
 :global(body.is-mobile) .pf-editor .prio-dot {
-    width: 14px;
-    height: 14px;
+    width: 18px;
+    height: 18px;
+}
+/* The dots stay small; what can be tapped around each one fills the row */
+:global(body.is-mobile) .pf-editor .prio-dot::after {
+    inset: -12px -7px;
 }
 :global(body.is-mobile) .pf-editor .step,
 :global(body.is-mobile) .pf-editor .quick,
 :global(body.is-mobile) .pf-editor .icon,
 :global(body.is-mobile) .pf-editor .cancel {
-    height: 28px;
+    height: 40px;
     font-size: 0.78rem;
 }
 :global(body.is-mobile) .pf-editor .step,
 :global(body.is-mobile) .pf-editor .icon {
-    width: 30px;
+    width: 40px;
 }
 :global(body.is-mobile) .pf-editor .due input {
-    height: 28px;
+    height: 40px;
     font-size: 0.8rem;
 }
 :global(body.is-mobile) .pf-editor .save {
-    height: 30px;
+    height: 40px;
     padding: 0 14px;
     font-size: 0.8rem;
 }
 :global(body.is-mobile) .pf-editor .actions {
-    gap: 4px;
+    gap: 0;
 }
 </style>

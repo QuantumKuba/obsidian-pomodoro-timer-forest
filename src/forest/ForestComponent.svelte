@@ -1,6 +1,6 @@
 <script lang="ts">
 import { tick } from 'svelte'
-import { gamificationStore, questBoard, levelInfo, vitality, todayLog, settings } from '../stores'
+import { gamificationStore, questBoard, levelInfo, vitality, todayLog, settings, clockMinute } from '../stores'
 import { FLORA_SPECIES, HOMESTEAD_BUILDINGS, isRipePlot } from '../assets/floraCatalog'
 import HudBar from './HudBar.svelte'
 import RewardToasts from './RewardToasts.svelte'
@@ -75,8 +75,8 @@ function onTabKey(e: KeyboardEvent) {
     tick().then(() => document.getElementById(`pf-tab-${uid}-${activeTab}`)?.focus())
 }
 
-function greeting(): string {
-    const h = new Date().getHours()
+function greeting(now: Date): string {
+    const h = now.getHours()
     return h < 5 ? 'Burning the midnight oil' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
 }
 </script>
@@ -86,7 +86,7 @@ function greeting(): string {
         <RewardToasts />
         <header class="page-head">
             <div>
-                <h2>{greeting()}, {$levelInfo.title.toLowerCase()}</h2>
+                <h2>{greeting($clockMinute)}, {$levelInfo.title.toLowerCase()}</h2>
                 <p>
                     {$todayLog.completedPomodoros}/{$settings.dailyGoal} trees today · {$vitality.blurb}
                 </p>

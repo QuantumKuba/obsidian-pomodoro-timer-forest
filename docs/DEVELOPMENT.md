@@ -21,6 +21,12 @@ npm test -- hyperfocus # only the files whose name contains "hyperfocus"
 
 Each test file is bundled with esbuild first (the sources import Svelte, `styles.css` and the `obsidian` module, which only exists inside Obsidian; the README screenshot stub stands in for it) and then run with Node's built-in test runner.
 
+## Checks
+
+`npm run lint` runs ESLint. The [CI workflow](../.github/workflows/ci.yml) lints, tests and builds every push to `master` and every pull request.
+
+Import something used only as a type with `import type`. esbuild keeps every other import, and an extra one can close an import cycle that stops the plugin from loading.
+
 ## README images
 
 The screenshots in `docs/images/` are rendered from the plugin's real components and renderer, using a sample level-14 village. Regenerate them with:

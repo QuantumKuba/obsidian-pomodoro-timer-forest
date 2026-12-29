@@ -67,16 +67,30 @@ const plainLabel = (label: string) => label.replace(/^(?:\p{Emoji_Presentation}|
 
 /** The title of a card that could not take focus, so it is announced instead. */
 let unfocusedCard = ''
+/** What had focus before the card took it. */
+let returnTo: HTMLElement | null = null
 
 /**
  * Focuses the card's button unless the person is busy elsewhere (typing in a note, say):
  * a card that finishes a quest must not swallow their next keystrokes.
  */
 function takeFocus(button: HTMLElement, title: string) {
-    const active = document.activeElement
-    const idle = !active || active === document.body || !!button.closest('.workspace-leaf-content')?.contains(active)
+    const active = button.ownerDocument.activeElement as HTMLElement | null
+    const typing = !!active?.matches('textarea, input:not([type="checkbox"]), [contenteditable="true"]')
+    const idle = !active || active === button.ownerDocument.body || (!typing && !!button.closest('.workspace-leaf-content')?.contains(active))
+    // A card that follows another keeps the place the first one took focus from
+    if (!active?.closest('.pf-card-wrap')) returnTo = idle ? active : null
     if (idle) button.focus()
     unfocusedCard = idle ? '' : plainLabel(title)
+}
+
+/** Closes the card and hands focus back, unless another card is waiting to take it. */
+function closeCard() {
+    if (!card) return
+    dismiss(card.id)
+    if ($events.some((e) => !isToast(e))) return
+    returnTo?.focus()
+    returnTo = null
 }
 
 function art(e: RewardEvent): string {
@@ -108,7 +122,7 @@ function spoken(l: { sunlight?: number; coins?: number; xp?: number }): string {
 
 <!-- One polite live region for the toasts; a card is a dialog and takes focus, so it is read from there -->
 <div class="pf-toasts" role="status" aria-live="polite">
-    {#if unfocusedCard}<span class="pf-sr-only">{unfocusedCard}</span>{/if}
+    {#if card && unfocusedCard}<span class="pf-sr-only">{unfocusedCard}</span>{/if}
     {#each small as e (e.id)}
         <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-static-element-interactions -->
         <div class="toast {e.kind}" in:fly={{ y: calm ? 0 : -8, duration: calm ? 150 : 220 }} out:fade={{ duration: 160 }} on:click={() => dismiss(e.id)}>
@@ -127,9 +141,10 @@ function spoken(l: { sunlight?: number; coins?: number; xp?: number }): string {
             <div
                 class="pf-card {card.kind}"
                 role="dialog"
+                tabindex="-1"
                 aria-labelledby={titleId}
                 in:fly={{ y: calm ? 0 : 12, duration: calm ? 180 : 260, easing: cubicOut }}
-                on:keydown={(e) => e.key === 'Escape' && (e.stopPropagation(), dismiss(card?.id ?? ''))}
+                on:keydown={(e) => e.key === 'Escape' && (e.stopPropagation(), closeCard())}
             >
                 {#if card.levelUp}
                     <div class="lvl-badge" aria-hidden="true">{card.levelUp}</div>
@@ -156,7 +171,7 @@ function spoken(l: { sunlight?: number; coins?: number; xp?: number }): string {
                         {/each}
                     </ul>
                 {/if}
-                <button class="ok" use:takeFocus={card.title} on:click={() => dismiss(card?.id ?? '')}>
+                <button class="ok" use:takeFocus={card.title} on:click={closeCard}>
                     {card.kind === 'wither' ? 'Plant another seed' : 'Continue'}
                 </button>
             </div>

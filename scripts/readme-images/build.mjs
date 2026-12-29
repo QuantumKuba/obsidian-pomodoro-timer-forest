@@ -27,7 +27,7 @@ fs.mkdirSync(build, { recursive: true })
 fs.mkdirSync(images, { recursive: true })
 
 const alias = { obsidian: path.join(here, 'obsidian-stub.ts') }
-const svelte = esbuildSvelte({ compilerOptions: { css: 'injected' }, preprocess: sveltePreprocess() })
+const svelte = esbuildSvelte({ compilerOptions: { css: 'injected' }, preprocess: sveltePreprocess(), filterWarnings: (w) => !w.code.includes('deprecated') })
 const loader = { '.css': 'text' }
 await esbuild.build({ entryPoints: [path.join(here, 'harness.ts')], bundle: true, format: 'iife', loader, outfile: path.join(build, 'harness.js'), alias, plugins: [svelte], logLevel: 'error', target: 'es2020' })
 await esbuild.build({ entryPoints: [path.join(here, 'compose.ts')], bundle: true, platform: 'node', loader, format: 'cjs', outfile: path.join(build, 'compose.cjs'), alias, logLevel: 'error' })
@@ -102,7 +102,23 @@ ui('board', 'scene=board&burst=1', 1520, 720, boardPage)
 ui('board-light', 'scene=board&theme=light', 1520, 720, boardPage)
 ui('board-stats', 'scene=board&press=.tool&nth=0', 1520, 960, boardPage)
 ui('board-edit', 'scene=board&focus=0&press=.pf-card&nth=1', 1520, 720, boardPage)
+ui('board-split', 'scene=board&focus=0', 860, 720, boardPage)
 ui('board-phone', 'scene=board&mobile=1', 390, 900, boardPage)
+const planPage = { pad: 0, extra: '#wrap,#app{height:100vh} body{overflow:hidden}' }
+ui('plan-day', 'scene=plan', 1100, 820, planPage)
+ui('plan-phone', 'scene=plan&mobile=1', 390, 844, planPage)
+ui('plan-week', 'scene=plan&press=.seg button&nth=1', 1300, 600, planPage)
+ui('plan-board', 'scene=plan&board=1', 1500, 600, planPage)
+// The rest of the day plan (not used by the README)
+if (process.env.PF_IMAGES) {
+    ui('plan-light', 'scene=plan&theme=light', 1100, 820, planPage)
+    ui('plan-sidebar', 'scene=plan', 300, 760, planPage)
+    ui('plan-phone-tray', 'scene=plan&mobile=1&press=.tray-head', 390, 844, planPage)
+    ui('plan-phone-form', 'scene=plan&mobile=1&press=.new', 390, 844, planPage)
+    ui('plan-form', 'scene=plan&press=.block&nth=4', 1100, 820, planPage)
+    ui('plan-strip', 'scene=sidebar&plan=1', 356, 900, { clip: downTo('.today', 14) })
+    ui('plan-off', 'scene=plan&off=1', 400, 600, planPage)
+}
 
 // Animations: frames shot one by one, then stitched by ffmpeg
 uiPage('dial', { pad: 0 })

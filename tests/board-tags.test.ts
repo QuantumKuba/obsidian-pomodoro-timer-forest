@@ -7,7 +7,7 @@ import {
     parseBoard,
     setBoardDedication,
 } from '../src/board/BoardModel'
-import { cardToTask } from '../src/board/cards'
+import { cardToTask, mergeCardText, withDue } from '../src/board/cards'
 import {
     addTagToCardText,
     applyTagCompletion,
@@ -117,6 +117,39 @@ test('normalizes tags and edits card tags cleanly before trailing metadata', () 
     const toggled = toggleTagInCardText('Plan sprint', '#sprint')
     assert.equal(toggled, 'Plan sprint #sprint')
     assert.equal(toggleTagInCardText(toggled, 'sprint'), 'Plan sprint')
+})
+
+test('removing a tag or a priority leaves the other spaces of the card alone', () => {
+    const card = 'Run `a  b` #dev now\n```\nx  =  1\n```\n  - [ ] sub  item #dev'
+    assert.equal(removeTagFromCardText(card, '#dev'), 'Run `a  b` now\n```\nx  =  1\n```\n  - [ ] sub  item')
+    assert.equal(removeTagFromCardText('#dev #dev Fix #dev #dev-ops', '#dev'), 'Fix #dev-ops')
+    assert.equal(withPriority('- [ ] Run `a  b` ⏫ #dev ^k1', '', 'TASKS'), '- [ ] Run `a  b` #dev ^k1')
+})
+
+test('Kanban due dates are changed and removed the way they are written, links too', () => {
+    const opts = { format: 'TASKS' as const, kanbanDates: true }
+    assert.equal(withDue('- [ ] Run `a  b` @[[2025-10-03]] #x ^k1', '2025-10-09', opts), '- [ ] Run `a  b` @[[2025-10-09]] #x ^k1')
+    assert.equal(withDue('- [ ] Run `a  b` @[[2025-10-03]] #x ^k1', null, opts), '- [ ] Run `a  b` #x ^k1')
+    assert.equal(withDue('- [ ] Run @[[2025-10-03]] ^k1', null, opts), '- [ ] Run ^k1')
+    assert.equal(withDue('- [ ] Run @{2025-10-03}', '2025-10-09', opts), '- [ ] Run @{2025-10-09}')
+    assert.equal(withDue('- [ ] Run  `a  b` @{2025-10-03} ^k1', null, opts), '- [ ] Run  `a  b` ^k1')
+    assert.equal(withDue('- [ ] Run @[[03.10.2025]]', '2025-10-09', { ...opts, settings: { 'date-format': 'YYYY-MM-DD' } }), '- [ ] Run @[[2025-10-09]]')
+})
+
+test('an edited card keeps what changed in the note meanwhile', () => {
+    const merge = (base: string, mine: string, theirs: string) => mergeCardText(base, mine, theirs, 'TASKS')
+    // A pomodoro was counted
+    assert.equal(merge('Write [🍅:: 0/3]', 'Write it up [🍅:: 0/3] #a', 'Write [🍅:: 1/3]'), 'Write it up [🍅:: 1/3] #a')
+    assert.equal(merge('Write [🍅:: 0/3]', 'Write [🍅:: 0/4]', 'Write [🍅:: 1/3]'), 'Write [🍅:: 1/4]')
+    assert.equal(merge('Write', 'Rewrite [🍅:: 0/2]', 'Write [🍅:: 1]'), 'Rewrite [🍅:: 1/2]')
+    assert.equal(merge('Write', 'Rewrite', 'Write [🍅:: 1]'), 'Rewrite [🍅:: 1]')
+    // Synced from another device
+    assert.equal(merge('Fix bug', 'Fix issue #a', 'Fix bug @{2025-10-03}'), 'Fix issue #a @{2025-10-03}')
+    assert.equal(merge('Fix @{2025-10-03}', 'Fix @{2025-10-03} #a', 'Fix @{2025-10-05}'), 'Fix @{2025-10-05} #a')
+    assert.equal(merge('A\n- [ ] x\n- [ ] y', 'A b\n- [ ] x\n- [ ] y\n- [ ] z', 'A\n- ↪ next: go\n- [x] x\n- [ ] y'), 'A b\n- ↪ next: go\n- [x] x\n- [ ] y\n- [ ] z')
+    assert.equal(merge('A', 'A\nnote', 'A ✅ 2025-10-03'), 'A ✅ 2025-10-03\nnote')
+    // Both rewrote the same words: the edit wins
+    assert.equal(merge('Call Ann today', 'Call Bob today', 'Call Eve today'), 'Call Bob today')
 })
 
 test('withPriority sets and clears priority in Tasks and Dataview formats while keeping block id', () => {

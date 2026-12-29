@@ -1,5 +1,5 @@
 import type PomodoroTimerPlugin from '../main'
-import PomodoroSettings, { type Settings } from '../Settings'
+import PomodoroSettings, { cleanSettings, type Settings } from '../Settings'
 import type { BiomeType, CharterState, HeartTreeState, Pickup, PluginData, GamificationData, VillagerRequest } from '../types/forest'
 import { writable, type Writable, get } from 'svelte/store'
 import { Notice } from 'obsidian'
@@ -94,6 +94,7 @@ export const DEFAULT_GAMIFICATION_DATA: GamificationData = {
         requestsFulfilled: 0,
         islandsReached: 0,
         islandMinutes: 0,
+        blocksKept: 0,
     },
     preferences: {
         hardcoreMode: true,
@@ -205,6 +206,9 @@ export default class StorageManager {
     private diskKey: string | null = null
     /** Something changed that is not on disk yet. */
     private dirty = false
+    /** Saves that did not reach the disk since the last one that did. */
+    private failedSaves = 0
+    private saveNotice: Notice | null = null
     /** Set while publishing data that must not be saved on its own (a reload, the daily rollover). */
     private silent = false
     private settingsKey = ''
@@ -230,7 +234,7 @@ export default class StorageManager {
             new Notice(
                 disk.conflict
                     ? 'Pomodoro Timer Forest: data.json contains a sync conflict, so the plugin is paused to protect your progress. Resolve the conflict in your sync tool (keep one version of the file), then reload the plugin.'
-                    : 'Pomodoro Timer Forest: data.json could not be read, so the plugin is paused to protect your progress. Restore the file from your sync history or a backup, then reload the plugin.',
+                    : `Pomodoro Timer Forest: data.json is empty or damaged, so the plugin is paused to protect your progress. Restore the file from your sync history or a backup, then reload the plugin. If you have no copy, delete ${this.plugin.manifest.dir}/data.json and reload to start over.`,
                 0,
             )
             throw new Error('data.json could not be read')
@@ -309,7 +313,7 @@ export default class StorageManager {
 
     /** Write a pending change now, e.g. before the app goes to the background or is closed. */
     public flush(): Promise<void> {
-        return this.saveTimer !== null ? this.forceSave() : this.queue.then(() => undefined)
+        return this.forceSave()
     }
 
     public forceSave(): Promise<void> {
@@ -321,7 +325,7 @@ export default class StorageManager {
             if (!this.dirty) return
             try {
                 const disk = await this.readDisk()
-                if (disk.kind === 'unreadable') return // the sync tool is mid-write or left a conflict; try again later
+                if (disk.kind === 'unreadable') return this.saveFailed() // the sync tool is mid-write or left a conflict
                 if (disk.kind === 'ok' && disk.key !== this.diskKey) {
                     // The sync tool brought a newer file that was not loaded yet. It is the
                     // source of truth; writing now would throw away progress from the other device.
@@ -333,18 +337,34 @@ export default class StorageManager {
                 this.data.settings = get(this.settingsStore)
                 this.data.gamification = get(this.gamificationStore)
                 const key = canonicalJson(this.data)
+                // Before the write: a change made while it runs needs a save of its own
+                this.dirty = false
                 if (key !== this.diskKey) await this.plugin.saveData(this.data)
                 this.diskKey = key
-                this.dirty = false
+                this.saveRecovered()
             } catch (err) {
+                this.dirty = true
+                this.saveFailed()
                 console.error('[PomodoroForest] Failed to save plugin data:', err)
             }
         })
     }
 
+    /** The change stays pending and is tried again with the next check of the file; a second failure is worth telling. */
+    private saveFailed(): void {
+        if (++this.failedSaves !== 2) return
+        this.saveNotice = new Notice('Pomodoro Timer Forest: your latest progress is not saved yet, because data.json cannot be read or written. Look for a sync conflict or a full disk. Saving is tried again every half minute while Obsidian is open.', 0)
+    }
+
+    private saveRecovered(): void {
+        this.failedSaves = 0
+        this.saveNotice?.hide()
+        this.saveNotice = null
+    }
+
     /**
      * Load data.json again if something other than this plugin changed it (a sync tool).
-     * Cheap when nothing changed. Returns true when new data was loaded.
+     * Cheap when nothing changed, and tries a save that failed again. Returns true when new data was loaded.
      */
     public reloadFromDisk(): Promise<boolean> {
         if (!this.isInitialized) return Promise.resolve(false)
@@ -352,7 +372,10 @@ export default class StorageManager {
             try {
                 const disk = await this.readDisk()
                 // Missing or half written: keep what we have; the next check sees the finished file
-                if (disk.kind !== 'ok' || disk.key === this.diskKey) return false
+                if (disk.kind !== 'ok' || disk.key === this.diskKey) {
+                    if (this.dirty) this.requestSave()
+                    return false
+                }
                 this.apply(disk.raw, disk.key)
                 return true
             } catch (err) {
@@ -371,6 +394,7 @@ export default class StorageManager {
         const loaded = this.migrate(raw)
         this.diskKey = key
         this.dirty = false
+        this.saveRecovered()
         this.silently(() => {
             this.settingsStore.set(loaded.settings)
             this.gamificationStore.set(loaded.gamification)
@@ -400,7 +424,8 @@ export default class StorageManager {
         const path = `${this.plugin.manifest.dir}/data.json`
         if (!this.plugin.manifest.dir || !(await adapter.exists(path))) return { kind: 'missing' }
         const text = await adapter.read(path)
-        if (!text.trim()) return { kind: 'missing' }
+        // Emptied by a crash or a sync tool mid-write: the plugin itself never leaves it empty
+        if (!text.trim()) return { kind: 'unreadable', conflict: false }
         try {
             const raw: unknown = JSON.parse(text)
             return raw === null ? { kind: 'missing' } : { kind: 'ok', raw, key: canonicalJson(raw) }
@@ -419,10 +444,7 @@ export default class StorageManager {
         if (raw.version && raw.settings && raw.gamification) {
             return {
                 version: CURRENT_DATA_VERSION,
-                settings: {
-                    ...PomodoroSettings.DEFAULT_SETTINGS,
-                    ...raw.settings,
-                },
+                settings: cleanSettings(raw.settings),
                 gamification: this.normalizeGamification(raw.gamification, raw.version),
             }
         }
@@ -432,10 +454,7 @@ export default class StorageManager {
 
         // Check if raw contains settings keys
         if (typeof raw.workLen === 'number') {
-            migrated.settings = {
-                ...PomodoroSettings.DEFAULT_SETTINGS,
-                ...(rawData as Partial<Settings>),
-            }
+            migrated.settings = cleanSettings(rawData as Partial<Settings>)
         }
 
         // Check if raw contains old pointsData or old forest

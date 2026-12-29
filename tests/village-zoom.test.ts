@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
-import { anchoredScrollOffset, centeredScrollOffset, clampVillageZoom, clampedPanOffset, initialVillageZoom, pinchAnchor, pinchZoom, pointerMovementExceeded, VILLAGE_ZOOM_MAX, VILLAGE_ZOOM_MIN, VILLAGE_ZOOM_TOUCH_DEFAULT } from '../src/forest/villageZoom'
+import VillageLife from '../src/render/VillageLife'
+import { anchoredScrollOffset, centeredScrollOffset, clampVillageZoom, clampedPanOffset, initialVillageZoom, panOverflow, pinchAnchor, pinchZoom, pointerMovementExceeded, VILLAGE_ZOOM_MAX, VILLAGE_ZOOM_MIN, VILLAGE_ZOOM_TOUCH_DEFAULT } from '../src/forest/villageZoom'
 
 test('village zoom stays within bounds while allowing continuous pinch levels', () => {
     assert.equal(clampVillageZoom(0.5), 1)
@@ -46,8 +47,37 @@ test('one-finger pan remains bounded to the scrollable area', () => {
     assert.equal(clampedPanOffset(0, 500, 400, 400), 0)
 })
 
+test('a swipe past the edge of the map is left for the panel to scroll', () => {
+    assert.equal(panOverflow(100, 40, 400, 1200), 0)
+    assert.equal(panOverflow(790, 40, 400, 1200), 30)
+    assert.equal(panOverflow(100, -150, 400, 1200), -50)
+    assert.equal(panOverflow(0, 60, 400, 400), 60)
+})
+
 test('touch movement distinguishes a tap or hold from deliberate panning', () => {
     assert.equal(pointerMovementExceeded(100, 100, 104, 100, 8), false)
     assert.equal(pointerMovementExceeded(100, 100, 108, 100, 8), true)
     assert.equal(pointerMovementExceeded(100, 100, 103, 104, 5), true)
+})
+
+test('a village scrolled out of view is marked, so its animations stop', () => {
+    const page = globalThis as { IntersectionObserver?: unknown }
+    let report: (entries: { isIntersecting: boolean }[]) => void = () => {}
+    page.IntersectionObserver = class {
+        constructor(cb: typeof report) {
+            report = cb
+        }
+        observe() {}
+        disconnect() {}
+    }
+    const marks = new Set<string>()
+    const frame = { classList: { toggle: (name: string, on: boolean) => (on ? marks.add(name) : marks.delete(name)) } }
+    const life = new VillageLife()
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ;(life as any).watch(frame)
+    report([{ isIntersecting: false }])
+    assert.ok(marks.has('pf-offscreen'))
+    report([{ isIntersecting: true }])
+    assert.ok(!marks.has('pf-offscreen'))
+    delete page.IntersectionObserver
 })

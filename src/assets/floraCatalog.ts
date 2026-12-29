@@ -152,6 +152,9 @@ export const FLORA_SPECIES: FloraSpecies[] = [
     },
 ]
 
+/** The Sundial does nothing without a day plan, so it is only sold with time blocking on. */
+export const isOffered = (b: HomesteadBuilding, timeBlocking: boolean) => timeBlocking || b.perk?.kind !== 'plan_sunlight_pct'
+
 export const HOMESTEAD_BUILDINGS: HomesteadBuilding[] = [
     {
         id: 'campfire',
@@ -266,6 +269,21 @@ export const HOMESTEAD_BUILDINGS: HomesteadBuilding[] = [
         perk: { kind: 'coins_pct', base: 10, perLevel: 5 },
         iconSvg: BUILDING_SVGS.stone_well,
         sceneScale: 0.92,
+    },
+    {
+        id: 'sundial',
+        name: 'Garden Sundial',
+        description: 'Its shadow keeps the hours you set aside. For days that are planned.',
+        category: 'decoration',
+        sunlightCost: 140,
+        coinsCost: 14,
+        unlockLevel: 2,
+        unique: true,
+        maxLevel: 3,
+        charm: 3,
+        perk: { kind: 'plan_sunlight_pct', base: 5, perLevel: 5 },
+        iconSvg: BUILDING_SVGS.sundial,
+        sceneScale: 0.72,
     },
     {
         id: 'bridge',

@@ -3,7 +3,8 @@
  * The real BoardView runs against the obsidian stub, so edits (drags, ticks, new cards) go
  * through the real board model; the note's text is on `window.__board.text()`.
  */
-import { writable, readable, get } from 'svelte/store'
+import { mount } from 'svelte'
+import { writable, get } from 'svelte/store'
 import { Platform } from 'obsidian'
 import BoardApp from '../../src/board/BoardApp.svelte'
 import { BoardView } from '../../src/board/BoardView'
@@ -130,6 +131,10 @@ export function mountBoard(target: HTMLElement, q: URLSearchParams, g: Gamificat
     const plugin: any = {
         timer,
         tracker,
+        focusOn: async (task: any, start = true) => {
+            await tracker.active(task)
+            if (start) timer.start()
+        },
         forestEngine: {
             rewardEvents,
             dismissReward: (id: string) => rewardEvents.update((q) => q.filter((e) => e.id !== id)),
@@ -146,7 +151,7 @@ export function mountBoard(target: HTMLElement, q: URLSearchParams, g: Gamificat
     ;(view as any).file = { path, name: 'Website relaunch.md', basename: 'Website relaunch' }
     // ?long=1 fills the backlog, to see a lane scroll
     const extra = q.get('long') ? Array.from({ length: 18 }, (_, i) => `- [ ] Backlog idea ${i + 1}`).join('\n') + '\n' : ''
-    view.setViewData(q.get('empty') === '1' ? '' : SAMPLE_BOARD().replace('- [ ] Compress the hero images\n', `- [ ] Compress the hero images\n${extra}`), true)
+    view.setViewData(q.get('empty') === '1' ? '' : SAMPLE_BOARD().replace('- [ ] Compress the hero images\n', `- [ ] Compress the hero images\n${extra}`))
 
     if (q.get('burst')) {
         // Late in the page's virtual time, so the burst is still showing when the screenshot is taken
@@ -155,7 +160,7 @@ export function mountBoard(target: HTMLElement, q: URLSearchParams, g: Gamificat
         }, 10_800)
     }
 
-    new BoardApp({ target, props: { view } })
+    mount(BoardApp, { target, props: { view } })
     ;(window as any).__board = { view, text: () => view.getViewData(), timer: timerState, tracker: trackerState }
 
     const press = q.get('press')

@@ -31,6 +31,18 @@ type Span = { kind: Kind; from: number; to: number; match: RegExpMatchArray }
 
 const SYMBOLS = { TASKS: DEFAULT_SYMBOLS, DATAVIEW: DATAVIEW_SYMBOLS } as const
 
+/** A Kanban date or time at the end: `@{2026-01-31}`, `@@{14:00}` or `@[[2026-01-31]]`. */
+const KANBAN_DATE = /(^|\s)@(@?\{[^}]*\}|\[\[[^\]]*\]\])$/
+
+/** Kanban dates and times read as noise in a task's description. */
+export function stripKanbanDates(text: string): string {
+    return text
+        .replace(/(^|\s)@@?\{[^}]*\}/g, '$1')
+        .replace(/(^|\s)@\[\[[^\]]*\]\]/g, '$1')
+        .replace(/\s{2,}/g, ' ')
+        .trim()
+}
+
 /** Matches are tried in this order on every pass, like the plugin's own parser does. */
 const KINDS: [Kind, keyof typeof DEFAULT_SYMBOLS.TaskFormatRegularExpressions][] = [
     ['pomodoros', 'pomodorosRegex'],
@@ -67,9 +79,9 @@ function scan(body: string, format: TaskFormat): Span[] {
             }
         }
         const text = body.slice(0, end).trimEnd()
-        const tag = text.match(TaskRegularExpressions.hashTagsFromEnd)
+        const tag = text.match(TaskRegularExpressions.hashTagsFromEnd) ?? text.match(KANBAN_DATE)
         if (tag && tag.index !== undefined) {
-            // Tags may sit between components; they stay where they are
+            // Tags and Kanban dates may sit between components; they stay where they are
             spans.push({ kind: 'tag', from: tag.index, to: text.length, match: tag })
             end = tag.index
             matched = true

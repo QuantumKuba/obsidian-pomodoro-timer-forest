@@ -3,7 +3,7 @@
  * components and renderer can be bundled and screenshotted in a plain browser.
  * Only what the imported code touches at load/render time is implemented.
  */
-export class Notice { constructor(_msg?: unknown) {} }
+export class Notice { constructor(_msg?: unknown) {} hide() {} }
 export class TFile {}
 export class TFolder {}
 export class Vault {}
@@ -17,15 +17,34 @@ export class PluginSettingTab { constructor(..._a: unknown[]) {} }
 export class Setting {}
 export class DropdownComponent {}
 export class WorkspaceLeaf {}
+/** Shows itself in the page, so forms in a modal can be seen and driven. */
 export class Modal {
+    contentEl: any
+    private el: any
     constructor(public app: unknown) {}
-    open() {}
-    close() {}
+    setTitle(title: string) {
+        this.el.querySelector('h3').textContent = title
+    }
+    onOpen() {}
+    onClose() {}
+    open() {
+        this.el = document.createElement('div')
+        this.el.className = 'modal-container'
+        this.el.innerHTML = '<div class="modal"><h3></h3><div class="modal-content"></div></div>'
+        this.contentEl = this.el.querySelector('.modal-content')
+        document.body.appendChild(this.el)
+        this.onOpen()
+    }
+    close() {
+        this.onClose()
+        this.el.remove()
+    }
 }
 export class Scope {
     constructor(_parent?: unknown) {}
     register() {}
 }
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export class FuzzySuggestModal<T> extends Modal {
     setPlaceholder() {}
     setInstructions() {}
@@ -87,8 +106,18 @@ export const MarkdownRenderer = {
         el.innerHTML = out.join('')
     },
 }
-export const moment: any = () => ({ format: () => '', isValid: () => false })
-export const normalizePath = (p: string) => p
+/** Only `YYYY-MM-DD` dates are understood; everything else formats to nothing, like before. */
+export const moment: any = (date?: unknown) => ({
+    format: (f = 'YYYY-MM-DD') => {
+        const m = typeof date === 'string' ? date.match(/^(\d{4})-(\d{2})-(\d{2})$/) : null
+        return m ? f.replace('YYYY', m[1]).replace('MM', m[2]).replace('DD', m[3]) : ''
+    },
+    isValid: () => false,
+    clone: () => moment(date),
+    subtract: () => moment(date),
+    add: () => moment(date),
+})
+export const normalizePath = (p: string) => p || '/'
 export const getAllTags = () => []
 export const getLanguage = () => 'en'
 export const requireApiVersion = () => true

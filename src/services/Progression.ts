@@ -134,6 +134,8 @@ export function perkText(building: HomesteadBuilding, level = 1): string {
             return `Crops grow ${v}% faster`
         case 'first_tree_coins':
             return `+${v} Coins with your first tree of the day`
+        case 'plan_sunlight_pct':
+            return `+${v}% Sunlight for sessions that keep to your day plan`
         case 'request_slots':
             return `Neighbours can pin ${v} more request${v > 1 ? 's' : ''} at a time`
     }
@@ -383,6 +385,9 @@ interface QuestTemplate {
     make: (goal: number, workLen: number) => { title: string; target: number }
 }
 
+/** Extra sunlight for a session on what was planned for that time, before the Sundial's share. */
+export const KEPT_PLAN_PCT = 10
+
 const QUEST_POOL: QuestTemplate[] = [
     { kind: 'sessions', make: (goal) => ({ title: `Grow ${Math.max(2, goal - 1)} trees`, target: Math.max(2, goal - 1) }) },
     {
@@ -406,7 +411,7 @@ const BOARD_QUESTS: QuestTemplate[] = [
 ]
 
 /** `island`: the name of a charted island, for players who have one to work toward. */
-export function generateQuestBoard(date: string, dailyGoal: number, workLen: number, opts: { boards?: boolean; island?: string } = {}): DailyQuestBoard {
+export function generateQuestBoard(date: string, dailyGoal: number, workLen: number, opts: { boards?: boolean; island?: string; plan?: boolean } = {}): DailyQuestBoard {
     const rand = seededRandom(`quests-${date}`)
     // Always one "core" focus quest, then two others drawn from the rest.
     const core = rand() < 0.5 ? QUEST_POOL[0] : QUEST_POOL[1]
@@ -416,6 +421,7 @@ export function generateQuestBoard(date: string, dailyGoal: number, workLen: num
         const name = opts.island
         others.push({ kind: 'island_focus', make: (_goal, len) => ({ title: `Give ${Math.max(15, len)} minutes of focus to ${name}`, target: Math.max(15, len) }) })
     }
+    if (opts.plan) others.push({ kind: 'plan_block', make: () => ({ title: 'Keep 2 planned time blocks', target: 2 }) })
     const picked: QuestTemplate[] = [core]
     while (picked.length < 3 && others.length) {
         picked.push(others.splice(Math.floor(rand() * others.length), 1)[0])
@@ -589,6 +595,11 @@ export const ACHIEVEMENTS: AchievementDef[] = [
         reward: { sunlight: 250, coins: 25, xp: 150 },
         check: (g) => (g.islands || []).some((i) => !!i.reachedOn && i.notes >= 100),
         progress: (g) => [Math.min(100, Math.max(0, ...(g.islands || []).filter((i) => !!i.reachedOn).map((i) => i.notes))), 100],
+    },
+    {
+        id: 'plan_25', icon: '🕰️', title: 'True to the Hour', description: 'Keep 25 planned time blocks: focus on what you planned, when you planned it. Turn on time blocking in the settings.',
+        reward: { sunlight: 200, coins: 20, xp: 120 },
+        check: (g) => (g.lifetimeStats.blocksKept || 0) >= 25, progress: (g) => [Math.min(25, g.lifetimeStats.blocksKept || 0), 25],
     },
     {
         id: 'collector', icon: '📚', title: 'Botanist', description: 'Unlock every flora species.',

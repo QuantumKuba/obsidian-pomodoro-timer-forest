@@ -54,6 +54,11 @@ export function clampedPanOffset(startOffset: number, delta: number, viewportSiz
     return Math.max(0, Math.min(maxOffset, startOffset + delta))
 }
 
+/** The part of a pan the map could not follow because it is already at its edge. */
+export function panOverflow(startOffset: number, delta: number, viewportSize: number, contentSize: number): number {
+    return delta - (clampedPanOffset(startOffset, delta, viewportSize, contentSize) - startOffset)
+}
+
 export function pointerMovementExceeded(
     startX: number,
     startY: number,

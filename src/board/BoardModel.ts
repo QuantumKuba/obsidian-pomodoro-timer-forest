@@ -100,6 +100,8 @@ export interface BoardSettingsBlock {
     start: number
     end: number
     data: Record<string, unknown>
+    /** The block holds something that is not valid JSON. */
+    broken: boolean
 }
 
 export interface BoardDoc {
@@ -162,7 +164,7 @@ export function archiveTitle(language = 'en'): string {
 
 const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/
 const THEMATIC_BREAK = /^ {0,3}([*_-])(?:[ \t]*\1){2,}[ \t]*$/
-const FENCE = /^ {0,3}(`{3,}|~{3,})/
+const FENCE = /^ {0,3}(`{3,}(?!.*`)|~{3,})/
 /** A top-level list item, with or without a checkbox: indent, marker, check char, text. */
 const LIST_ITEM = /^( {0,3})([-*+]|\d{1,9}[.)])(?:[ \t]+|$)(?:\[(.)\](?:[ \t]+|$))?(.*)$/
 const BLOCK_ID = /\s+\^([a-zA-Z0-9-]+)\s*$/
@@ -368,7 +370,7 @@ const unquoteYaml = (raw: string): string => {
 
 const quoteYaml = (raw: string): string => {
     const t = raw.trim()
-    if (/[:#[\]{}&*!|>'"]/.test(t) || /^\s|\s$/.test(t)) return JSON.stringify(t)
+    if (/[:#[\]{}&*!|>'"]|^[-?@%`,]/.test(t) || /^\s|\s$/.test(t)) return JSON.stringify(t)
     return t
 }
 
@@ -386,7 +388,7 @@ function findYamlKeySpan(lines: string[], fm: { start: number; end: number }, ke
     for (let i = fm.start + 1; i < fm.end; i++) {
         if (!re.test(lines[i])) continue
         let end = i + 1
-        while (end < fm.end && /^\s+(-|\S|$)/.test(lines[end]) && !/^[a-zA-Z0-9_-]+\s*:/.test(lines[end])) {
+        while (end < fm.end && /^(\s+(-|\S|$)|-(\s|$))/.test(lines[end]) && !/^[a-zA-Z0-9_-]+\s*:/.test(lines[end])) {
             if (lines[end].trim() === '') break
             end++
         }
@@ -437,6 +439,7 @@ function findSettings(lines: string[], from: number): BoardSettingsBlock | null 
             }
         }
         let data: Record<string, unknown> = {}
+        let broken = false
         const body = lines.slice(i + 1, end).join('\n')
         const json = body.replace(/^\s*```\w*\s*/, '').replace(/\s*```\s*$/, '').trim()
         if (json) {
@@ -445,9 +448,10 @@ function findSettings(lines: string[], from: number): BoardSettingsBlock | null 
                 if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) data = parsed as Record<string, unknown>
             } catch {
                 // A hand-edited block the Kanban plugin could not read either; keep it as it is
+                broken = true
             }
         }
-        return { start: i, end, data }
+        return { start: i, end, data, broken }
     }
     return null
 }
@@ -455,9 +459,12 @@ function findSettings(lines: string[], from: number): BoardSettingsBlock | null 
 /** The line after a card's last line: indented lines and lazy continuations belong to it. */
 function cardEnd(lines: string[], start: number, limit: number): number {
     let last = start
-    let fence: string | null = null
+    // The card's own first line can open a code block
+    let fence = lines[start].match(LIST_ITEM)?.[4].match(FENCE)?.[1] ?? null
     for (let i = start + 1; i < limit; i++) {
         const line = lines[i]
+        // A code block inside a card ends with the card, closed or not
+        if (fence && !isBlank(line) && !isIndented(line)) fence = null
         if (fence) {
             last = i
             if (line.trim().startsWith(fence)) fence = null
@@ -465,7 +472,7 @@ function cardEnd(lines: string[], start: number, limit: number): number {
         }
         if (isBlank(line)) continue
         if (isIndented(line)) {
-            const f = line.trim().match(/^(`{3,}|~{3,})/)
+            const f = line.trim().match(FENCE)
             if (f) fence = f[1]
             last = i
             continue
@@ -491,7 +498,11 @@ function readCard(lines: string[], start: number, end: number, lane: number, ind
         blockId = id[1]
         first = first.slice(0, id.index)
     }
-    const rest = lines.slice(start + 1, end).map((l) => l.replace(/^(\t| {1,4})/, '').replace(/\s+$/, ''))
+    const under = lines.slice(start + 1, end)
+    // One level of indent, as wide as the least indented line: nested items keep their nesting
+    const spaces = under.filter((l) => l.startsWith(' ') && l.trim()).map((l) => l.search(/[^ ]/))
+    const indent = new RegExp(`^(\\t| {1,${Math.min(4, ...spaces)}})`)
+    const rest = under.map((l) => l.replace(indent, '').replace(/\s+$/, ''))
     const text = [first.trim(), ...rest].join('\n').trim()
     return {
         lane,
@@ -772,7 +783,12 @@ export function sortLane(doc: BoardDoc, lane: BoardLane, order: number[]): strin
 export function updateCardText(doc: BoardDoc, card: BoardCard, text: string, opts: EditOptions = {}): string {
     if (!text.trim()) return deleteCard(doc, card)
     const lines = [...doc.lines]
-    lines.splice(card.start, card.end - card.start, ...formatCard(text, card.checkChar, card.blockId, opts.indent))
+    const next = formatCard(text, card.checkChar, card.blockId, opts.indent)
+    const under = (t: string) => t.trim().split('\n').slice(1).join('\n')
+    // Lines under the first one that were not edited stay as they are written, indent and all
+    const [first] = card.text.split('\n')
+    if (doc.lines[card.start].includes(first) && under(text) === under(card.text)) lines[card.start] = next[0]
+    else lines.splice(card.start, card.end - card.start, ...next)
     return join(doc, lines)
 }
 
@@ -794,6 +810,27 @@ export function setCardChecked(doc: BoardDoc, card: BoardCard, checked: boolean)
 }
 
 /** Ticks or unticks the n-th checklist item inside a card. */
+/**
+ * Finishes a card or opens it again. Finishing ticks it off and, with `moveChecked`, moves it to
+ * the top of the first done lane. A card that is done because of its lane is reopened by moving
+ * it back to the first lane that is not a done lane.
+ */
+export function toggleCard(doc: BoardDoc, card: BoardCard, roleOf: (lane: BoardLane) => LaneRole, moveChecked: boolean): string {
+    const from = { lane: card.lane, index: card.index }
+    const role = roleOf(doc.lanes[card.lane])
+    if (cardDone(card, role)) {
+        const text = card.checked ? setCardChecked(doc, card, false) : doc.lines.join(doc.eol)
+        if (role !== 'done') return text
+        const active = doc.lanes.findIndex((l) => roleOf(l) === 'active')
+        const to = active >= 0 ? active : doc.lanes.findIndex((l) => roleOf(l) !== 'done')
+        return to >= 0 ? moveCard(parseBoard(text), from, { lane: to, index: 0 }) : text
+    }
+    const text = setCardChecked(doc, card, true)
+    const doneLane = doc.lanes.findIndex((l) => roleOf(l) === 'done')
+    if (!moveChecked || doneLane < 0 || doneLane === card.lane) return text
+    return moveCard(parseBoard(text), from, { lane: doneLane, index: 0 })
+}
+
 export function toggleSubtask(doc: BoardDoc, card: BoardCard, n: number): string {
     let seen = -1
     for (let i = card.start + 1; i < card.end; i++) {
@@ -847,7 +884,7 @@ export function addLane(doc: BoardDoc, title: string, opts: EditOptions & { comp
     const block = [...lead, laneHeading(title, opts.maxItems ?? 0), '']
     if (opts.complete) block.push(completeMarker(opts.language), '')
     lines.splice(at, 0, ...block)
-    return join(doc, lines)
+    return withCollapsed(doc, join(doc, lines), (list) => list.push(false))
 }
 
 export function renameLane(doc: BoardDoc, lane: BoardLane, title: string, maxItems = lane.maxItems): string {
@@ -873,7 +910,16 @@ export function setLaneComplete(doc: BoardDoc, lane: BoardLane, complete: boolea
 export function deleteLane(doc: BoardDoc, lane: BoardLane): string {
     const next = doc.lanes[lane.index + 1]
     const end = next ? next.heading : lane.end
-    return removeLines(doc, lane.heading, end)
+    return withCollapsed(doc, removeLines(doc, lane.heading, end), (list) => list.splice(lane.index, 1))
+}
+
+/** `list-collapse` in the settings goes by position: when the lanes change, it changes with them. */
+function withCollapsed(doc: BoardDoc, text: string, change: (list: boolean[]) => void): string {
+    const saved = doc.settings?.data['list-collapse']
+    if (!Array.isArray(saved) || !saved.some(Boolean)) return text
+    const list = doc.lanes.map((_, i) => !!saved[i])
+    change(list)
+    return setBoardSetting(parseBoard(text), 'list-collapse', list)
 }
 
 /** Moves a lane to another position among the lanes. */
@@ -892,12 +938,13 @@ export function moveLane(doc: BoardDoc, from: number, to: number): string {
     const lanesBlock = blocks.flatMap((b, i) => (i < blocks.length - 1 ? [...b, '', ''] : b))
     const lines = [...doc.lines]
     lines.splice(start, doc.lanes[n - 1].end - start, ...lanesBlock)
-    return join(doc, lines)
+    return withCollapsed(doc, join(doc, lines), (list) => list.splice(to, 0, ...list.splice(from, 1)))
 }
 
 /** Sets a key in the `%% kanban:settings` block, adding the block when there is none. */
 export function setBoardSetting(doc: BoardDoc, key: string, value: unknown): string {
     const lines = [...doc.lines]
+    if (doc.settings?.broken) return join(doc, lines)
     if (doc.settings) {
         const data = { ...doc.settings.data, [key]: value }
         lines.splice(doc.settings.start, doc.settings.end - doc.settings.start + 1, '%% kanban:settings', '```', JSON.stringify(data), '```', '%%')
