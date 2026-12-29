@@ -17,7 +17,7 @@ import {
     ISLAND_LAND_LEVELS, bridgeProgress, focusLabel, frontier, getIsland, islandLandSize, islandLinks, islandName, islandView, isReached,
     masteryTitle, reachedIslands,
 } from '../services/Islands'
-import { anchoredScrollOffset, centeredScrollOffset, clampVillageZoom, clampedPanOffset, initialVillageZoom, pinchAnchor, pinchZoom, pointerMovementExceeded, VILLAGE_ZOOM_MIN } from './villageZoom'
+import { anchoredScrollOffset, centeredScrollOffset, clampVillageZoom, clampedPanOffset, initialVillageZoom, panOverflow, pinchAnchor, pinchZoom, pointerMovementExceeded, VILLAGE_ZOOM_MIN } from './villageZoom'
 import type { BiomeType, PlacedHomesteadItem, RewardEvent } from '../types/forest'
 
 export let full = false
@@ -108,6 +108,9 @@ interface PanGesture {
     startY: number
     scrollLeft: number
     scrollTop: number
+    /** The panel the village scrolls in, and where it was. */
+    page: Element | null
+    pageTop: number
     moved: boolean
 }
 
@@ -604,11 +607,14 @@ function onSceneTouchStart(e: TouchEvent) {
     }
     if (e.touches.length !== 1 || pinch || pinchZooming) return
     if (drag?.isDragging) return
+    const page = frame.closest('.view-content')
     pan = {
         startX: e.touches[0].clientX,
         startY: e.touches[0].clientY,
         scrollLeft: frame.scrollLeft,
         scrollTop: frame.scrollTop,
+        page,
+        pageTop: page?.scrollTop ?? 0,
         moved: false,
     }
 }
@@ -656,12 +662,10 @@ function onSceneTouchMove(e: TouchEvent) {
             frame.clientWidth,
             frame.scrollWidth,
         )
-        frame.scrollTop = clampedPanOffset(
-            pan.scrollTop,
-            pan.startY - touch.clientY,
-            frame.clientHeight,
-            frame.scrollHeight,
-        )
+        const down = pan.startY - touch.clientY
+        frame.scrollTop = clampedPanOffset(pan.scrollTop, down, frame.clientHeight, frame.scrollHeight)
+        // Past the map's edge the panel scrolls instead: the map is most of a phone's screen
+        if (pan.page) pan.page.scrollTop = pan.pageTop + panOverflow(pan.scrollTop, down, frame.clientHeight, frame.scrollHeight)
     }
 }
 
@@ -799,7 +803,11 @@ function selectBiome(id: string) {
     engine?.selectBiome(id as BiomeType)
 }
 
-onMount(() => window.addEventListener('keydown', onKey))
+onMount(() => {
+    window.addEventListener('keydown', onKey)
+    // Touch screens open zoomed in: start in the middle of the village, not at its left edge
+    frame.scrollLeft = centeredScrollOffset(0.5, frame.scrollWidth, frame.clientWidth)
+})
 onDestroy(() => {
     window.removeEventListener('keydown', onKey)
     if (zoomFinishTimer !== null) window.clearTimeout(zoomFinishTimer)

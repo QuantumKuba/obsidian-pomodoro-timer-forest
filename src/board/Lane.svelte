@@ -21,7 +21,7 @@ export let dueOf: (card: BoardCard) => string
 export let focusKey: string | null = null
 export let focus: FocusInfo | null = null
 export let bursts: Record<string, { coins: number; xp: number }> = {}
-export let editingKey: string | null = null
+export let editing: { key: string } | null = null
 /** Cards that match the search; null when not searching. */
 export let matches: ((card: BoardCard) => boolean) | null = null
 export let collapsed = false
@@ -32,6 +32,8 @@ export let boardTags: string[] = []
 export let activeTagFilter = ''
 export let laneCount = 1
 
+let laneEl: HTMLElement
+let addButton: HTMLButtonElement
 let composing = false
 let renaming = false
 let titleDraft = ''
@@ -56,6 +58,14 @@ const EMPTY: Record<BoardLaneRole, string> = {
     backlog: 'Nothing waiting here.',
     active: 'Pull a card in when you are ready to start it.',
     done: 'Finished cards land here.',
+}
+
+async function closeComposer() {
+    // Closed from inside, the keyboard goes back to the button that opened it
+    const inside = !!laneEl?.querySelector('.composer:focus-within')
+    composing = false
+    await tick()
+    if (inside) addButton?.focus()
 }
 
 async function startRename() {
@@ -124,7 +134,7 @@ function onTitleKey(e: KeyboardEvent) {
         </button>
     </section>
 {:else}
-    <section class="pf-lane {role}" class:over class:drop={draggingHere} data-lane={lane.index} aria-label={lane.title}>
+    <section bind:this={laneEl} class="pf-lane {role}" class:over class:drop={draggingHere} data-lane={lane.index} aria-label={lane.title}>
         <!-- svelte-ignore a11y-no-static-element-interactions -->
         <header class="lane-head" on:contextmenu|preventDefault={showMenu}>
             <span class="role-icon" title={ROLE_LABEL[role]}><Icon name={ROLE_ICON[role]} size={14} /></span>
@@ -161,18 +171,19 @@ function onTitleKey(e: KeyboardEvent) {
 
         {#if composing && composeAtTop}
             <div class="composer top">
-                <CardEditor {ctx} {kanbanDates} {dateSettings} {boardTags} {activeTagFilter} keepOpen onSave={(t) => ctx.view.addCard(lane.index, t, 'top')} onClose={() => (composing = false)} />
+                <CardEditor {ctx} {kanbanDates} {dateSettings} {boardTags} {activeTagFilter} keepOpen onSave={(t) => ctx.view.addCard(lane.index, t, 'top')} onClose={closeComposer} />
             </div>
         {/if}
 
         <div class="pf-lane-body">
-            {#each shown as card, i (card.key)}
+            <!-- An edited card's slot stays the same one when the card's key changes under it -->
+            {#each shown as card, i (editing?.key === card.key ? editing : card.key)}
                 <div class="slot" class:gone={drag?.key === card.key} animate:flip={{ duration: drag ? 0 : 180 }}>
                     {#if draggingHere && target?.index === posOf(card.index) && card.key !== drag?.key}
                         <div class="placeholder" style="height:{drag?.height ?? 40}px"></div>
                     {/if}
-                    {#if editingKey === card.key}
-                        <CardEditor {card} {ctx} {kanbanDates} {dateSettings} {boardTags} {activeTagFilter} onSave={(t) => ctx.view.updateCard(card.key, t)} onClose={() => ctx.edit('')} />
+                    {#if editing?.key === card.key}
+                        <CardEditor {card} {ctx} {kanbanDates} {dateSettings} {boardTags} {activeTagFilter} onSave={(t, before) => ctx.view.updateCard(card, before, t)} onClose={() => editing?.key === card.key && ctx.edit('')} />
                     {:else}
                         <Card
                             {card}
@@ -201,12 +212,12 @@ function onTitleKey(e: KeyboardEvent) {
 
         {#if composing && !composeAtTop}
             <div class="composer">
-                <CardEditor {ctx} {kanbanDates} {dateSettings} {boardTags} {activeTagFilter} keepOpen onSave={(t) => ctx.view.addCard(lane.index, t, 'bottom')} onClose={() => (composing = false)} />
+                <CardEditor {ctx} {kanbanDates} {dateSettings} {boardTags} {activeTagFilter} keepOpen onSave={(t) => ctx.view.addCard(lane.index, t, 'bottom')} onClose={closeComposer} />
             </div>
         {/if}
         <footer class="lane-foot">
             {#if !composing}
-                <button class="add" on:click={() => (composing = true)}><Icon name="plus" size={13} />Add a card</button>
+                <button bind:this={addButton} class="add" on:click={() => (composing = true)}><Icon name="plus" size={13} />Add a card</button>
             {/if}
             {#if role === 'done' && doneCount > 0 && !composing}
                 <button class="archive" title="Move this lane's cards to the archive" on:click={() => ctx.view.archiveFinished()}>
@@ -359,7 +370,8 @@ function onTitleKey(e: KeyboardEvent) {
     gap: 7px;
     padding: 2px 8px 6px;
     overflow-y: auto;
-    overscroll-behavior: contain;
+    /* Up and down only: contained sideways too, a swipe that starts on a card would not reach the lanes */
+    overscroll-behavior-y: contain;
 }
 .slot {
     display: flex;
@@ -422,6 +434,20 @@ function onTitleKey(e: KeyboardEvent) {
 }
 .archive {
     flex: none;
+}
+
+/* A mouse can drag the board sideways by whatever is not a card or a control (pan.ts) */
+:global(.pf-lanes.can-pan),
+:global(.pf-lanes.can-pan) .title {
+    cursor: grab;
+}
+.slot,
+.composer {
+    cursor: auto;
+}
+/* Snapping would jump to a lane before a pan has settled on it */
+:global(.pf-lanes.panning) {
+    scroll-snap-type: none !important;
 }
 
 /* Collapsed: a narrow strip with the title running down it */

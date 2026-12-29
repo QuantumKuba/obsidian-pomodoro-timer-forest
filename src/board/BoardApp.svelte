@@ -2,11 +2,15 @@
 import { onDestroy, onMount, tick } from 'svelte'
 import { Menu, Notice, Platform } from 'obsidian'
 import type { BoardView } from './BoardView'
-import type { BoardCard } from './BoardModel'
+import type { BoardCard, BoardLane } from './BoardModel'
 import { cardDone, laneRole, setCardBlockId } from './BoardModel'
-import { CardDragger } from './dnd'
+import { CardDragger, type CardPlace } from './dnd'
+import { panLanes } from './pan'
+import { lanesInView, stepFrom } from './lanes'
+import { hoverDay, planDrag } from '../plan/drag'
+import { minutesFor } from '../plan/PlanModel'
 import { boardUsesKanbanDates, cardDueDate, kanbanPluginEnabled, newBlockId } from './cards'
-import { showMenu, type BoardContext, type FocusInfo } from './context'
+import { boardClock, showMenu, type BoardContext, type FocusInfo } from './context'
 import Lane from './Lane.svelte'
 import FocusPill from './FocusPill.svelte'
 import BoardStats from './BoardStats.svelte'
@@ -43,7 +47,10 @@ let dedicateTagInput = ''
 let dedicateTagEl: HTMLInputElement
 let dedicatePool: TagSuggestion[] = []
 let dedicateSuggestIdx = 0
-let editingKey: string | null = null
+/** The card being edited. One object for as long as its editor is open, whatever happens to the card's key. */
+let editing: { key: string } | null = null
+let lanesBefore: BoardLane[] = []
+let focus: FocusInfo | null = null
 let addingLane = false
 let laneDraft = ''
 let laneInput: HTMLInputElement
@@ -52,14 +59,43 @@ let announcement = ''
 /** A narrow pane (a phone, or a thin split) shows one lane at a time, with tabs to switch. */
 const NARROW = 620
 let narrow = Platform.isPhone
+/** The lanes in view, first to last. */
 let activeLane = 0
-let scrollFrame: number | null = null
+let lastLane = 0
+/** True when the lanes do not all fit in the pane. */
+let crowded = false
+/** True when the lanes and the button after them do not. */
+let scrolls = false
+/** How far the lanes fade out at an edge that hides more of them, in px; 0 when none are hidden there. */
+const FADE = 24
+let fadeLeft = 0
+let fadeRight = 0
+let lanesWidth = 0
+/** Where the lanes are heading, until they stop. */
+let goal: number | null = null
+let settled = 0
 
 const ROLE_ICON = { backlog: 'circle-dashed', active: 'circle-half', done: 'check-circle' } as const
 
 const dragger = new CardDragger(
     () => root,
     (from, to) => view.moveCard(from, to),
+    // A day plan next to the board takes cards too
+    {
+        over: (key, el, y) => {
+            const card = $settings.timeBlocking ? lanes.flatMap((l) => l.cards).find((c) => c.key === key) : undefined
+            if (!card) return false
+            return hoverDay(el, y, { label: card.meta.label, minutes: minutesFor(card.meta.expected - card.meta.actual, $settings.workLen, $settings.breakLen) })
+        },
+        drop: (key) => {
+            const spot = $planDrag
+            planDrag.set(null)
+            if (!spot?.date) return
+            const { date, start, minutes } = spot
+            void view.cardTask(key).then((task) => task && view.plugin.plan?.add({ date, start, minutes, task }))
+        },
+        leave: () => planDrag.set(null),
+    },
 )
 const drag = dragger.drag
 const target = dragger.target
@@ -69,7 +105,11 @@ onMount(() => {
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver((entries) => {
         const width = entries[0]?.contentRect.width ?? 0
-        if (width > 0) narrow = width < NARROW
+        if (width <= 0 || narrow === width < NARROW) return
+        // The lanes change width with it, so the same scroll offset would show other ones
+        const lane = activeLane
+        narrow = !narrow
+        void tick().then(() => scrollLanesTo(laneEls()[lane] ?? null, 'instant'))
     })
     observer.observe(root)
     return () => observer.disconnect()
@@ -166,14 +206,17 @@ $: derivedProjectTag = (() => {
 $: task = $tracker.task
 $: focusId = task && task.path === path ? task.blockLink.trim().replace(/^\^/, '') : ''
 $: focusKey = focusId ? (lanes.flatMap((l) => l.cards).find((c) => c.blockId === focusId)?.key ?? null) : null
-$: working = $timer.inSession && $timer.mode === 'WORK'
-$: focus = focusKey
+$: focusNow = focusKey
     ? ({
           running: $timer.running && $timer.mode === 'WORK',
-          remaining: working ? $timer.remained.human.replace(/\s/g, '') : `${$timer.workLen}:00`,
-          ratio: working && $timer.count ? $timer.elapsed / $timer.count : 0,
+          // During a break the card waits for its next focus session
+          ...($timer.mode === 'WORK' ? boardClock($timer) : { time: `${$timer.workLen}:00`, ratio: 0 }),
       } as FocusInfo)
     : null
+// The timer reports every frame: the lanes and cards hear of it only when what they show changes
+$: if (focusNow?.time !== focus?.time || focusNow?.ratio !== focus?.ratio || focusNow?.running !== focus?.running) focus = focusNow
+
+$: followEdited(lanes)
 
 $: dueOf = (card: BoardCard) => cardDueDate(card.meta, boardSettings)
 
@@ -186,7 +229,8 @@ $: ctx = {
         const clean = tag.trim()
         query = query.trim().toLowerCase() === clean.toLowerCase() ? '' : clean
     },
-    edit: (key: string) => (editingKey = key || null),
+    edit,
+    focusPlace: (place: CardPlace) => void focusPlace(place),
     cardMenu,
     toggleTimer: () => timer.toggleTimer(),
     announce: (message: string) => (announcement = message),
@@ -211,14 +255,44 @@ const unsubscribe = engine?.rewardEvents.subscribe((events) => {
 })
 onDestroy(() => unsubscribe?.())
 
+/**
+ * Keeps the open editor on its card when the note changes outside: without a block id, a card's
+ * key is its text. A card with a new key in the same place is the same card.
+ */
+function followEdited(now: BoardLane[]) {
+    const before = lanesBefore.flatMap((l) => l.cards)
+    lanesBefore = now
+    const key = editing?.key
+    if (!editing || now.some((l) => l.cards.some((c) => c.key === key))) return
+    const was = before.find((c) => c.key === key)
+    const card = was && now[was.lane]?.cards[was.index]
+    if (card && !before.some((c) => c.key === card.key)) editing.key = card.key
+}
+
+function edit(key: string) {
+    // Closed from inside, the keyboard goes back to the card
+    const closed = !key && root?.querySelector('.pf-editor:focus-within') ? lanes.flatMap((l) => l.cards).find((c) => c.key === editing?.key) : undefined
+    editing = key ? { key } : null
+    if (closed) void focusPlace(closed)
+}
+
+/** The card at this place, or the lane's last one when that card is gone. */
+async function focusPlace({ lane, index }: CardPlace) {
+    await tick()
+    const cards = $doc.lanes[lane]?.cards ?? []
+    const card = cards[Math.min(index, cards.length - 1)]
+    if (card) root?.querySelector<HTMLElement>(`[data-card="${CSS.escape(card.key)}"]`)?.focus()
+}
+
 function cardMenu(card: BoardCard, e: MouseEvent | KeyboardEvent) {
     const done = card.lane >= 0 && cardDone(card, roles[card.lane])
     const menu = new Menu()
     if (!done) {
         menu.addItem((i) => i.setTitle('Focus and start the timer').setIcon('play').setSection('focus').onClick(() => void view.focusCard(card.key, true)))
         menu.addItem((i) => i.setTitle('Make it the next focus').setIcon('target').setSection('focus').onClick(() => void view.focusCard(card.key, false)))
+        if ($settings.timeBlocking) menu.addItem((i) => i.setTitle('Plan a time…').setIcon('calendar-clock').setSection('focus').onClick(() => void planCard(card.key)))
     }
-    menu.addItem((i) => i.setTitle('Edit').setIcon('pencil').setSection('card').onClick(() => (editingKey = card.key)))
+    menu.addItem((i) => i.setTitle('Edit').setIcon('pencil').setSection('card').onClick(() => edit(card.key)))
     menu.addItem((i) => i.setTitle('Duplicate').setIcon('copy').setSection('card').onClick(() => view.duplicateCard(card.key)))
     menu.addItem((i) =>
         i
@@ -247,6 +321,12 @@ function cardMenu(card: BoardCard, e: MouseEvent | KeyboardEvent) {
     menu.addItem((i) => i.setTitle('Archive').setIcon('archive').setSection('danger').onClick(() => view.archiveCard(card.key)))
     menu.addItem((i) => i.setTitle('Delete').setIcon('trash-2').setSection('danger').onClick(() => view.deleteCard(card.key)))
     showMenu(menu, e)
+}
+
+/** Asks when to work on the card, and puts it in the day plan. */
+async function planCard(key: string) {
+    const task = await view.cardTask(key)
+    if (task) view.plugin.plan?.compose({ task })
 }
 
 /** A `[[note#^id]]` link to the card, giving it a block id when it has none. */
@@ -292,7 +372,7 @@ async function startLane() {
     await tick()
     laneInput?.focus()
     if (narrow) scrollLanesTo(laneInput?.closest<HTMLElement>('.new-lane') ?? null)
-    else laneInput?.scrollIntoView({ inline: 'end', block: 'nearest', behavior: 'smooth' })
+    else laneInput?.scrollIntoView({ inline: 'end', block: 'nearest', behavior: glide() })
 }
 
 /** Adds the lane and, on a narrow board, shows it. */
@@ -326,7 +406,7 @@ function showCard(blockId: string) {
     if (!card) return
     if (narrow) goToLane(card.lane)
     const el = root?.querySelector(`[data-card="${CSS.escape(card.key)}"]`)
-    el?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
+    el?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: glide() })
 }
 
 function onSearchKey(e: KeyboardEvent) {
@@ -440,51 +520,76 @@ function setUpLanes() {
 }
 
 // ---------------------------------------------------------------------------
-// Narrow boards: one lane in view, tabs to switch
+// Getting to the lanes that are out of view
 // ---------------------------------------------------------------------------
 
+/** The window the board is in, which may be a pop-out. */
+const win = () => root?.ownerDocument.defaultView ?? window
+const glide = (): ScrollBehavior => (win().matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')
+const laneEls = () => Array.from(lanesEl?.querySelectorAll<HTMLElement>('[data-lane]') ?? [])
+const laneRects = () => laneEls().map((el) => el.getBoundingClientRect())
+const lanePad = () => parseFloat(win().getComputedStyle(lanesEl).paddingLeft) || 0
+
 /** Scrolls the lanes so this element starts at the left edge. */
-function scrollLanesTo(el: HTMLElement | null) {
+function scrollLanesTo(el: HTMLElement | null, behavior = glide()) {
     if (!el || !lanesEl) return
-    const pad = parseFloat(getComputedStyle(lanesEl).paddingLeft) || 0
-    lanesEl.scrollTo({ left: lanesEl.scrollLeft + el.getBoundingClientRect().left - lanesEl.getBoundingClientRect().left - pad, behavior: 'smooth' })
+    lanesEl.scrollTo({ left: lanesEl.scrollLeft + el.getBoundingClientRect().left - lanesEl.getBoundingClientRect().left - lanePad(), behavior })
 }
 
 function goToLane(index: number) {
-    scrollLanesTo(lanesEl?.querySelector<HTMLElement>(`[data-lane="${index}"]`) ?? null)
-    activeLane = index
+    scrollLanesTo(laneEls()[index] ?? null)
+    goal = index
+    settle()
 }
 
-/** The lane whose left edge is closest to the left of the view is the one being looked at. */
-function syncActiveLane() {
-    scrollFrame = null
-    if (!lanesEl) return
-    const left = lanesEl.getBoundingClientRect().left + (parseFloat(getComputedStyle(lanesEl).paddingLeft) || 0)
-    let best = activeLane
-    let distance = Infinity
-    for (const el of Array.from(lanesEl.querySelectorAll<HTMLElement>('[data-lane]'))) {
-        const d = Math.abs(el.getBoundingClientRect().left - left)
-        if (d < distance) {
-            distance = d
-            best = Number(el.dataset.lane)
-        }
-    }
-    activeLane = best
+function stepLanes(dir: 1 | -1) {
+    // Quick presses add up: each one starts from where the last is heading
+    goToLane(stepFrom(laneRects(), goal ?? activeLane, dir, lanesEl.clientWidth - 2 * lanePad()))
+}
+
+function settle() {
+    win().clearTimeout(settled)
+    settled = win().setTimeout(() => (goal = null), 150)
+}
+
+/** Finds the lanes in view, and whether more are hidden at either edge. */
+function syncLanes() {
+    const box = lanesEl?.getBoundingClientRect()
+    // Behind the statistics on a narrow board, the lanes have no size
+    if (!box?.width) return
+    const rects = laneRects()
+    const end = rects[rects.length - 1]
+    crowded = !!end && end.right - rects[0].left + lanePad() > box.width + 1
+    scrolls = lanesEl.scrollWidth > lanesEl.clientWidth
+    if (!end) return
+    fadeLeft = Math.min(FADE, Math.max(0, Math.round(box.left - rects[0].left)))
+    fadeRight = Math.min(FADE, Math.max(0, Math.round(end.right - box.right)))
+    ;[activeLane, lastLane] = lanesInView(rects, box, lanePad())
+}
+
+/** Rolls a row of tabs or tags sideways, for a mouse. */
+function rollStrip(e: WheelEvent) {
+    if (!e.deltaX && !e.shiftKey && !e.ctrlKey && !e.metaKey) (e.currentTarget as HTMLElement).scrollLeft += e.deltaY
 }
 
 function onLanesScroll() {
-    if (!narrow || scrollFrame !== null) return
-    scrollFrame = window.requestAnimationFrame(syncActiveLane)
+    settle()
+    syncLanes()
 }
 
-// The active tab stays in view as the lanes scroll
-$: if (narrow && tabsEl) {
-    const tab = tabsEl.querySelector<HTMLElement>(`[data-lane-tab="${activeLane}"]`)
-    if (tab) {
-        const strip = tabsEl.getBoundingClientRect()
-        const r = tab.getBoundingClientRect()
-        if (r.left < strip.left + 12) tabsEl.scrollTo({ left: tabsEl.scrollLeft + r.left - strip.left - 12, behavior: 'smooth' })
-        else if (r.right > strip.right - 12) tabsEl.scrollTo({ left: tabsEl.scrollLeft + r.right - strip.right + 12, behavior: 'smooth' })
+// Everything that can change how much room the lanes need or have
+$: lanesFit = [lanes.length, collapsedList.join(), laneWidth, lanesWidth, narrow].join('|')
+$: if (lanesFit) void tick().then(syncLanes)
+
+// The tabs of the lanes in view stay in view as the lanes scroll, and after the last one the button that adds a lane
+$: if (tabsEl) {
+    const strip = tabsEl.getBoundingClientRect()
+    const first = tabsEl.querySelector(`[data-lane-tab="${activeLane}"]`)?.getBoundingClientRect()
+    const last = tabsEl.querySelector(lastLane === lanes.length - 1 ? '.add' : `[data-lane-tab="${lastLane}"]`)?.getBoundingClientRect()
+    if (first && last) {
+        const before = first.left - strip.left - 12
+        const after = last.right - strip.right + 12
+        if (before < 0 || after > 0) tabsEl.scrollTo({ left: tabsEl.scrollLeft + (before < 0 ? before : Math.min(before, after)), behavior: glide() })
     }
 }
 </script>
@@ -735,50 +840,62 @@ $: if (narrow && tabsEl) {
             </section>
         {/if}
 
-        {#if boardCardTags.length > 0 && !(narrow && showStats)}
-            <div class="tag-strip" role="toolbar" aria-label="Filter cards by tag">
-                <button type="button" class="strip-pill" class:on={!needle} on:click={() => (query = '')}>
-                    All <span class="strip-n">{total}</span>
-                </button>
-                {#each boardCardTags as item (item.tag)}
-                    {@const on = needle === item.tag.toLowerCase()}
-                    <button
-                        type="button"
-                        class="strip-pill"
-                        class:on
-                        class:branch={item.branch}
-                        title={on ? 'Clear tag filter' : `Filter by ${item.tag}`}
-                        on:click={() => ctx.filterTag(item.tag)}
-                    >
-                        {#if item.branch}<Icon name="git-branch" size={10} />{/if}
-                        <span>{item.tag}</span>
-                        <span class="strip-n">{item.count}</span>
+        <div class="strips">
+            {#if boardCardTags.length > 0 && !(narrow && showStats)}
+                <div class="tag-strip" role="toolbar" aria-label="Filter cards by tag" on:wheel={rollStrip}>
+                    <button type="button" class="strip-pill" class:on={!needle} on:click={() => (query = '')}>
+                        All <span class="strip-n">{total}</span>
                     </button>
-                {/each}
-            </div>
-        {/if}
+                    {#each boardCardTags as item (item.tag)}
+                        {@const on = needle === item.tag.toLowerCase()}
+                        <button
+                            type="button"
+                            class="strip-pill"
+                            class:on
+                            class:branch={item.branch}
+                            title={on ? 'Clear tag filter' : `Filter by ${item.tag}`}
+                            on:click={() => ctx.filterTag(item.tag)}
+                        >
+                            {#if item.branch}<Icon name="git-branch" size={10} />{/if}
+                            <span>{item.tag}</span>
+                            <span class="strip-n">{item.count}</span>
+                        </button>
+                    {/each}
+                </div>
+            {/if}
 
-        {#if narrow && lanes.length > 0 && !showStats}
-            <nav class="lane-tabs" class:dragging={!!$drag} bind:this={tabsEl} aria-label="Lanes">
-                {#each lanes as lane, i}
-                    <button
-                        class="tab {roles[i]}"
-                        class:on={i === activeLane}
-                        class:drop={!!$drag && $target?.lane === i}
-                        class:over={lane.maxItems > 0 && lane.cards.length > lane.maxItems}
-                        data-lane-tab={i}
-                        aria-label="{lane.title}, {lane.cards.length} cards"
-                        aria-current={i === activeLane ? 'true' : undefined}
-                        on:click={() => goToLane(i)}
-                    >
-                        <Icon name={ROLE_ICON[roles[i]]} size={12} />
-                        <span class="tab-title">{lane.title}</span>
-                        <span class="n">{lane.cards.length}</span>
-                    </button>
-                {/each}
-                <button class="tab add" aria-label="Add a lane" on:click={startLane}><Icon name="plus" size={13} /></button>
-            </nav>
-        {/if}
+            {#if lanes.length > 0 && (narrow ? !showStats : crowded)}
+                <nav class="lane-nav" aria-label="Lanes">
+                    <div class="lane-tabs" class:dragging={!!$drag} bind:this={tabsEl} on:wheel={rollStrip}>
+                        {#each lanes as lane, i}
+                            <button
+                                class="tab {roles[i]}"
+                                class:on={i >= activeLane && i <= lastLane}
+                                class:drop={!!$drag && $target?.lane === i}
+                                class:over={lane.maxItems > 0 && lane.cards.length > lane.maxItems}
+                                data-lane-tab={i}
+                                aria-label="{lane.title}, {lane.cards.length} cards"
+                                aria-current={i === activeLane ? 'true' : undefined}
+                                on:click={() => goToLane(i)}
+                            >
+                                <Icon name={ROLE_ICON[roles[i]]} size={12} />
+                                <span class="tab-title">{lane.title}</span>
+                                <span class="n">{lane.cards.length}</span>
+                            </button>
+                        {/each}
+                        <button class="tab add" aria-label="Add a lane" on:click={startLane}><Icon name="plus" size={13} /></button>
+                    </div>
+                    <!-- On a phone a swipe does the same, and the tabs need the room. aria-disabled rather than disabled:
+                         the keyboard focus stays on the button at the last lane -->
+                    {#if crowded && !(narrow && Platform.isMobile)}
+                        <div class="lane-steps">
+                            <button class="tool" aria-label={narrow ? 'Previous lane' : 'Previous lanes'} aria-disabled={!fadeLeft} on:click={() => fadeLeft && stepLanes(-1)}><Icon name="chevron-left" size={16} /></button>
+                            <button class="tool" aria-label={narrow ? 'Next lane' : 'Next lanes'} aria-disabled={!fadeRight} on:click={() => fadeRight && stepLanes(1)}><Icon name="chevron-right" size={16} /></button>
+                        </div>
+                    {/if}
+                </nav>
+            {/if}
+        </div>
 
         {#if showStats}
             <!-- On a narrow board the statistics take the lanes' place until they are closed again -->
@@ -798,7 +915,20 @@ $: if (narrow && tabsEl) {
             </div>
         {/if}
 
-        <div class="pf-lanes" class:filtering={!!matches} class:empty={lanes.length === 0} class:hidden={narrow && showStats} bind:this={lanesEl} on:scroll={onLanesScroll}>
+        <div
+            class="pf-lanes"
+            class:filtering={!!matches}
+            class:empty={lanes.length === 0}
+            class:hidden={narrow && showStats}
+            class:crowded
+            class:scrolls
+            style:--fade-left="{fadeLeft}px"
+            style:--fade-right="{fadeRight}px"
+            bind:this={lanesEl}
+            bind:clientWidth={lanesWidth}
+            use:panLanes
+            on:scroll={onLanesScroll}
+        >
             {#each lanes as lane, i}
                 <Lane
                     {lane}
@@ -812,7 +942,7 @@ $: if (narrow && tabsEl) {
                     {focusKey}
                     {focus}
                     {bursts}
-                    {editingKey}
+                    {editing}
                     {matches}
                     collapsed={!!collapsedList[i]}
                     {composeAtTop}
@@ -1212,6 +1342,12 @@ h1 {
     background: var(--background-modifier-hover);
     color: var(--text-normal);
 }
+.tool[aria-disabled='true'] {
+    background: transparent;
+    color: var(--text-faint);
+    opacity: 0.5;
+    cursor: default;
+}
 .tool.on {
     color: var(--interactive-accent);
     background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
@@ -1238,6 +1374,38 @@ h1 {
 }
 .pf-lanes.empty {
     flex: 0 0 auto;
+}
+/* Lanes fade out at an edge that hides more of them; the scrollbar under them does not */
+.pf-lanes.crowded {
+    --fade: linear-gradient(to right, transparent, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent) top / 100% calc(100% - 12px) no-repeat, linear-gradient(#000, #000) bottom / 100% 12px no-repeat;
+    -webkit-mask: var(--fade);
+    mask: var(--fade);
+}
+/* A scrollbar that stays, for a mouse without a sideways wheel. Obsidian's own scrollbar-color, and the one macOS
+   hides, would win over this one unless they are reset */
+:global(body:not(.is-mobile)) .pf-lanes {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+}
+:global(body:not(.is-mobile)) .pf-lanes::-webkit-scrollbar {
+    height: 12px;
+}
+/* Above Obsidian's status bar, which covers the corner of the pane */
+:global(body:not(.is-mobile)) .pf-lanes.scrolls {
+    margin-bottom: 26px;
+    padding-bottom: 6px;
+}
+:global(body:not(.is-mobile)) .pf-lanes::-webkit-scrollbar-track {
+    background: transparent;
+}
+:global(body:not(.is-mobile)) .pf-lanes::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 99px;
+    background: var(--scrollbar-thumb-bg, var(--background-modifier-border)) padding-box;
+}
+:global(body:not(.is-mobile)) .pf-lanes::-webkit-scrollbar-thumb:hover,
+:global(body:not(.is-mobile)) .pf-lanes::-webkit-scrollbar-thumb:active {
+    background-color: var(--scrollbar-active-thumb-bg, var(--text-faint));
 }
 .add-lane {
     flex: none;
@@ -1524,8 +1692,20 @@ h1 {
     color: var(--pf-danger-text);
 }
 
+/* The tag filter and the lane tabs share a line when there is room for both */
+.strips {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    row-gap: var(--pf-space-1);
+}
+.narrow .strips {
+    display: block;
+}
 .tag-strip {
-    width: 100%;
+    max-width: 100%;
     box-sizing: border-box;
     min-width: 0;
     display: flex;
@@ -1722,7 +1902,7 @@ h1 {
 /* The tab pills stay 32 px to the eye; an invisible margin around them makes the 44 pt target */
 :global(body.is-mobile) .lane-tabs {
     padding-top: 8px;
-    padding-bottom: 14px;
+    padding-bottom: 8px;
 }
 :global(body.is-mobile) .tab {
     position: relative;
@@ -1736,19 +1916,41 @@ h1 {
 :global(body.is-mobile) .tab.add::after {
     inset: -7px -9px -7px -3px;
 }
-/* The hit area already covers a finger, so the tabs do not grow while a card is dragged and the lanes below stay put */
-:global(body.is-mobile) .lane-tabs.dragging .tab:not(.add) {
-    height: 32px;
-}
 
-.lane-tabs {
+.lane-nav {
+    display: flex;
+    align-items: center;
+    max-width: 100%;
+    /* Exactly as tall as the tag filter, so sharing its line moves nothing */
+    margin-top: -6px;
+    padding-bottom: 2px;
+}
+.narrow .lane-nav,
+:global(body.is-mobile) .lane-nav {
+    margin-top: -2px;
+    padding-bottom: var(--pf-space-1);
+}
+.lane-steps {
     flex: none;
+    display: flex;
+    gap: var(--pf-space-1);
+    padding-right: 16px;
+}
+.narrow .lane-steps {
+    padding-right: 12px;
+}
+/* As with the board's own tools, the last icon lines up with the edge */
+:global(body.is-mobile) .lane-steps {
+    padding-right: 8px;
+}
+.lane-tabs {
+    flex: 0 1 auto;
     width: 100%;
     box-sizing: border-box;
     min-width: 0;
     display: flex;
     gap: 6px;
-    padding: 2px 12px 8px;
+    padding: 4px 16px;
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
@@ -1757,12 +1959,22 @@ h1 {
 .lane-tabs::-webkit-scrollbar {
     display: none;
 }
+.narrow .lane-tabs {
+    padding: 4px 12px;
+}
+/* Tabs that do not fit fade out before the buttons */
+.lane-tabs:not(:last-child) {
+    --fade: linear-gradient(to right, #000 calc(100% - 12px), transparent);
+    padding-right: 12px;
+    -webkit-mask: var(--fade);
+    mask: var(--fade);
+}
 .tab {
     flex: none;
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    height: 32px;
+    height: 28px;
     padding: 0 11px;
     border: 1px solid transparent;
     border-radius: 99px;
@@ -1773,7 +1985,11 @@ h1 {
     font-weight: 600;
     white-space: nowrap;
     cursor: pointer;
-    transition: background-color 0.15s, border-color 0.15s, color 0.15s, height 0.15s;
+    transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.narrow .tab,
+:global(body.is-mobile) .tab {
+    height: 32px;
 }
 .tab :global(.pf-icon) {
     color: var(--pf-text-tertiary);
@@ -1810,7 +2026,6 @@ h1 {
 }
 /* While a card is being dragged, the tabs are places to drop it */
 .lane-tabs.dragging .tab:not(.add) {
-    height: 38px;
     border-style: dashed;
     border-color: color-mix(in srgb, var(--interactive-accent) 40%, transparent);
 }
@@ -1837,10 +2052,16 @@ h1 {
 .narrow .pf-lanes.hidden {
     display: none;
 }
+/* The lanes keep at least half of a low pane */
+.stats-slot {
+    flex: none;
+    max-height: 50%;
+    overflow-y: auto;
+}
 .narrow .stats-slot {
     flex: 1 1 auto;
     min-height: 0;
-    overflow-y: auto;
+    max-height: none;
     padding-bottom: 12px;
 }
 :global(body.pf-dragging) .narrow .pf-lanes {
@@ -1849,14 +2070,19 @@ h1 {
 .narrow .pf-lanes > :global(.pf-lane) {
     width: calc(100% - 22px);
     scroll-snap-align: start;
+    /* A fast swipe skips no lane; the tabs go further at once */
+    scroll-snap-stop: always;
 }
 .narrow .pf-lanes > :global(.pf-lane.collapsed) {
     width: 42px;
 }
-.narrow .new-lane,
-.narrow .add-lane {
+.narrow .new-lane {
     width: calc(100% - 22px);
     scroll-snap-align: start;
+}
+/* The tabs end in the same button, which does not need a page of its own after the last lane */
+.narrow .add-lane {
+    display: none;
 }
 .narrow .filter-note {
     margin: -6px 12px 8px;

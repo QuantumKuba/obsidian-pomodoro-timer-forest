@@ -3,7 +3,7 @@ import type PomodoroTimerPlugin from 'main'
 import type { TaskItem } from 'Tasks'
 import type { TaskFormat } from 'Settings'
 import { DESERIALIZERS } from 'serializer'
-import { editTaskLine, type TaskLineEdits } from 'serializer/TaskLineEditor'
+import { editTaskLine, stripKanbanDates, type TaskLineEdits } from 'serializer/TaskLineEditor'
 import { extractTaskComponents } from 'utils'
 
 const TASKS_PLUGIN_ID = 'obsidian-tasks-plugin'
@@ -11,6 +11,8 @@ const TASKS_PLUGIN_ID = 'obsidian-tasks-plugin'
 /** The part of the Tasks plugin's public API (`apiV1`) used here. */
 type TasksApiV1 = {
     editTaskLineModal?: (taskLine: string) => Promise<string>
+    /** The line toggled: done dates are added, and a recurring task gives back two lines. */
+    executeToggleTaskDoneCommand?: (line: string, path: string) => string
 }
 
 type TaskIdentity = Pick<TaskItem, 'line' | 'blockLink' | 'description'>
@@ -28,14 +30,17 @@ export function locateTaskLine(
     const deserializer = DESERIALIZERS[format]
     const link = task.blockLink.trim()
 
+    const describes = (body: string) => deserializer.deserialize(body).description === task.description
+
     const matches = (line: string | undefined, byLink: boolean) => {
         if (line === undefined) return false
         const components = extractTaskComponents(line.replace(/\r$/, ''))
         if (!components) return false
         return byLink
             ? components.blockLink.trim() === link
-            : deserializer.deserialize(components.body).description ===
-                  task.description
+            : describes(components.body) ||
+                  // Tasks on a board are read without their Kanban dates
+                  (components.body.includes('@') && describes(stripKanbanDates(components.body)))
     }
 
     const search = (byLink: boolean) => {
@@ -101,6 +106,30 @@ export default class TaskWriter {
             if (index < 0) return data
             found = true
             lines[index] = editTaskLine(lines[index], edits, format)
+            return lines.join('\n')
+        })
+        if (!found) new Notice('That task has moved or was deleted in its note.')
+        return found
+    }
+
+    /** Ticks the task off in its note, or opens it again. The Tasks plugin does it when installed (done dates, recurrence). */
+    public async setDone(task: TaskItem, done: boolean): Promise<boolean> {
+        const file = this.fileOf(task)
+        if (!file) return false
+        const format = this.plugin.getSettings().taskFormat
+        let found = false
+        await this.plugin.app.vault.process(file, (data) => {
+            const lines = data.split('\n')
+            const index = locateTaskLine(lines, task, format)
+            if (index < 0) return data
+            found = true
+            const cr = lines[index].endsWith('\r') ? '\r' : ''
+            const line = cr ? lines[index].slice(0, -1) : lines[index]
+            const status = extractTaskComponents(line)?.status ?? ' '
+            if ((status !== ' ') === done) return data
+            const toggled = this.tasksApi?.executeToggleTaskDoneCommand?.(line, task.path)
+            const next = toggled || line.replace(/\[.\]/, done ? '[x]' : '[ ]')
+            lines.splice(index, 1, ...next.split('\n').map((l) => l + cr))
             return lines.join('\n')
         })
         if (!found) new Notice('That task has moved or was deleted in its note.')

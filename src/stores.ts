@@ -1,6 +1,7 @@
 import { writable, derived, readable, type Writable, type Readable } from 'svelte/store'
 import type PomodoroTimerPlugin from './main'
 import PomodoroSettings, { type Settings } from './Settings'
+import type { DayBlock } from './plan/PlanService'
 import type { GamificationData, ActiveSessionPlant, PlacedHomesteadItem } from './types/forest'
 import { gamificationStore, freshGamificationData } from './services/StorageManager'
 import { dateKey, levelProgress, levelTitle, villageCharm, vitalityState } from './services/Progression'
@@ -12,6 +13,19 @@ export let pluginInstance: PomodoroTimerPlugin | null = null
 export { gamificationStore }
 export const settings: Writable<Settings> = PomodoroSettings.settings
 export const activePlantStore: Writable<ActiveSessionPlant | null> = writable<ActiveSessionPlant | null>(null)
+
+/** Today's time blocks; empty while time blocking is off. Filled by the plan service. */
+export const todayBlocks: Writable<DayBlock[]> = writable<DayBlock[]>([])
+
+/** The next open block of each planned task or card today, by `<note path>#<block id>`. */
+export const plannedToday: Readable<Map<string, DayBlock>> = derived(todayBlocks, ($blocks) => {
+    const out = new Map<string, DayBlock>()
+    for (const b of $blocks) {
+        const key = b.task ? `${b.task.path}#${b.task.blockLink.trim().replace(/^\^/, '')}` : ''
+        if (key && !b.done && !out.has(key)) out.set(key, b)
+    }
+    return out
+})
 
 /** The island the village tab is showing; null for the home village. Not saved: every visit starts at home. */
 export const viewedIsland: Writable<string | null> = writable<string | null>(null)
@@ -36,6 +50,8 @@ export const vitality = derived(gamificationStore, ($g) => ({ value: $g.vitality
 
 /** Ticks every minute so time-of-day visuals and "today" rollovers stay current. */
 export const clockMinute: Readable<Date> = readable(new Date(), (set) => {
+    // The first reader may come long after startup
+    set(new Date())
     const id = window.setInterval(() => set(new Date()), 60_000)
     return () => window.clearInterval(id)
 })

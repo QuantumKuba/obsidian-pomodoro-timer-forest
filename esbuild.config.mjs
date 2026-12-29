@@ -66,6 +66,8 @@ const context = await esbuild.context({
         esbuildSvelte({
             compilerOptions: { css: 'injected' },
             preprocess: sveltePreprocess(),
+            // The components still use Svelte 4 syntax, which Svelte 5 runs but reports line by line
+            filterWarnings: (w) => !w.code.includes('deprecated'),
         }),
     ],
     external: [

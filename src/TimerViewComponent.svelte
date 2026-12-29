@@ -7,6 +7,7 @@ import type TaskTracker from 'TaskTracker'
 import ForestComponent from './forest/ForestComponent.svelte'
 import HudBar from './forest/HudBar.svelte'
 import RewardToasts from './forest/RewardToasts.svelte'
+import PlanStrip from './plan/PlanStrip.svelte'
 import { gamificationStore, activePlantStore, pluginInstance, settings, todayLog, questBoard } from './stores'
 import { islandName } from './services/Islands'
 import { FLORA_SPECIES, getSpecies } from './assets/floraCatalog'
@@ -27,7 +28,8 @@ type Extra = 'settings' | 'forest' | 'tasks' | 'close'
 let extra: Extra = 'forest'
 let forestTab: 'village' | 'grove' | 'market' | 'journey' = 'village'
 let showSpeciesPicker = false
-let confirmAbandon = false
+/** The control waiting for an answer to “Give up now?”; either one withers the tree. */
+let confirmAbandon: 'reset' | 'mode' | null = null
 let confettiCanvas: HTMLCanvasElement
 
 const engine = pluginInstance?.forestEngine
@@ -45,7 +47,11 @@ const R = 88
 const C = 2 * Math.PI * R
 $: isBreak = $timer.mode === 'BREAK'
 $: isHyperfocus = $timer.hyperfocus
+// The session ended, or can end safely, while a question about it was open
+$: if (!$timer.inSession || isBreak || $timer.extendOffered || $timer.taskDone) confirmAbandon = null
+$: if (!isHyperfocus) showLandingPrompt = false
 $: resetLabel = $timer.inSession && isHyperfocus ? 'Land hyperfocus (harvest tree)' : $timer.inSession && !isBreak ? 'Give up (reset)' : 'Reset'
+$: mainLabel = $timer.running ? 'Pause' : $timer.inSession ? 'Resume' : 'Start'
 $: progress = isHyperfocus ? (plant?.progressRatio ?? 0) : ($timer.count > 0 ? $timer.elapsed / $timer.count : 0)
 $: dashOffset = C * (1 - progress)
 
@@ -92,7 +98,7 @@ $: stageLabel = stageHint ? `${stageTitle} · ${stageHint}` : stageTitle
 
 // The focused task was checked off mid-session: offer to end it early
 let dismissedAt: number | null = null
-$: showTaskDone = $timer.taskDone && dismissedAt !== $timer.taskDoneAt
+$: showTaskDone = $timer.taskDone && !$timer.extendOffered && dismissedAt !== $timer.taskDoneAt
 $: harvestReady = $timer.elapsed >= $timer.earlyHarvestAt
 $: focusedMin = Math.floor($timer.elapsed / 60000)
 $: readyIn = clock($timer.earlyHarvestAt - $timer.elapsed)
@@ -167,23 +173,24 @@ function openForest(tab: typeof forestTab) {
 }
 
 function onMainButton() {
-    confirmAbandon = false
+    confirmAbandon = null
     timer.toggleTimer()
 }
 
-function onReset() {
+function leaveSession(by: 'reset' | 'mode') {
     const s = $timer
     if (s.hyperfocus && s.inSession) {
         onLanding()
         return
     }
-    const wouldWither = s.inSession && s.mode === 'WORK' && s.elapsed >= 60000 && $settings.hardcoreMode && !s.taskDone
+    const wouldWither = s.inSession && s.mode === 'WORK' && s.elapsed >= 60000 && $settings.hardcoreMode && !s.taskDone && !s.extendOffered
     if (wouldWither && !confirmAbandon) {
-        confirmAbandon = true
+        confirmAbandon = by
         return
     }
-    confirmAbandon = false
-    timer.reset()
+    confirmAbandon = null
+    if (by === 'reset') timer.reset()
+    else timer.toggleMode()
 }
 
 function togglePicker() {
@@ -221,7 +228,7 @@ function onAmbient(e: Event) {
     <div class="main">
         <HudBar compact />
 
-        <div class="dial" class:running={$timer.running} class:break={isBreak} style="--ring:{ringColor}">
+        <div class="dial" class:running={$timer.running && !$settings.lowFps} class:break={isBreak} style="--ring:{ringColor}">
             <svg class="ring" viewBox="0 0 200 200" aria-hidden="true">
                 <defs>
                     <linearGradient id="pf-ring-grad" x1="0" y1="0" x2="1" y2="1">
@@ -249,7 +256,7 @@ function onAmbient(e: Event) {
             </svg>
 
             <div class="face">
-                <button class="mode-chip" on:click={() => timer.toggleMode()} title={isHyperfocus ? 'Hyperfocus active · select to land' : 'Switch between focus and break'}>
+                <button class="mode-chip" on:click={() => leaveSession('mode')} title={isHyperfocus ? 'Hyperfocus active · select to land' : $timer.inSession && !isBreak ? 'End this session and take a break' : 'Switch between focus and break'}>
                     {#if $timer.running}<span class="breath"></span>{/if}
                     {#if isHyperfocus}<Icon name="waves" size={12} />{/if}
                     {isBreak ? 'Break' : isHyperfocus ? 'Hyperfocus' : 'Focus'}
@@ -273,7 +280,7 @@ function onAmbient(e: Event) {
                     {/key}
                 </div>
 
-                <button class="time" on:click={onMainButton} title={$timer.running ? 'Pause' : 'Start'}>{timeDisplay}</button>
+                <button class="time" on:click={onMainButton} title={mainLabel}>{timeDisplay}</button>
                 <span class="stage-label" title={stageLabel}>
                     <span class="stage-title">{stageTitle}</span>
                     {#if stageHint}<span class="stage-hint">{stageHint}</span>{/if}
@@ -303,8 +310,8 @@ function onAmbient(e: Event) {
             <div class="note" style="--tone: var(--color-red)" transition:reveal role="alert">
                 <div class="note-head"><Icon name="alert" size={14} /><span class="note-title">Give up now? This tree will wither.</span></div>
                 <div class="note-actions">
-                    <button class="primary" on:click={() => (confirmAbandon = false)}>Keep growing</button>
-                    <button class="destructive" on:click={onReset}>Give up</button>
+                    <button class="primary" on:click={() => (confirmAbandon = null)}>Keep growing</button>
+                    <button class="destructive" on:click={() => confirmAbandon && leaveSession(confirmAbandon)}>Give up</button>
                 </div>
             </div>
         {/if}
@@ -324,7 +331,7 @@ function onAmbient(e: Event) {
             <div class="note" style="--tone: var(--color-blue, #3b8df0)" transition:reveal role="alert">
                 <div class="note-head">
                     <Icon name="droplet" size={14} />
-                    <span class="note-title">Body check-in <span class="note-time">{wallClock}</span></span>
+                    <span class="note-title">Body check-in <span class="note-time" aria-live="off">{wallClock}</span></span>
                     <button class="x" on:click={() => timer.dismissCheckIn()} aria-label="Dismiss"><Icon name="x" size={14} /></button>
                 </div>
                 <p>Sip some water, unclench your shoulders, take a deep breath.</p>
@@ -357,11 +364,12 @@ function onAmbient(e: Event) {
             </div>
         {/if}
 
+        <!-- Ticking numbers are kept out of the announcements, or a screen reader repeats them all -->
         {#if showTaskDone}
             <div class="note" style="--tone: var(--pf-growth, var(--color-green))" transition:reveal role="status">
                 <div class="note-head">
                     <Icon name="check-circle" size={14} />
-                    <span class="note-title">Task done with <span class="note-time">{spare}</span> to spare</span>
+                    <span class="note-title">Task done{#if !isHyperfocus}{' '}with <span class="note-time" aria-live="off">{spare}</span> to spare{/if}</span>
                     <button class="x" on:click={keepGoing} aria-label="Keep focusing"><Icon name="x" size={14} /></button>
                 </div>
                 {#if doneStep?.parentReady && doneStep.parent}
@@ -369,8 +377,18 @@ function onAmbient(e: Event) {
                 {:else if doneStep?.next && doneStep.parent}
                     <p class="note-step">{doneStep.parent.subtasks?.done ?? 0}/{doneStep.parent.subtasks?.total ?? 0} steps of <strong>{doneStep.parent.description}</strong> done.</p>
                 {/if}
-                {#if harvestReady}
-                    <p>Harvest a young tree now for your {focusedMin} focused minutes at {earlyPct} of the usual rewards, or keep going{doneStep?.next ? ' with the next step' : follow ? ` with ${follow.description}` : ''} for the full tree and its sapling.</p>
+                {#if isHyperfocus}
+                    <p>Land your hyperfocus now, or keep going{doneStep?.next ? ' with the next step' : follow ? ` with ${follow.description}` : ''}.</p>
+                    <div class="note-actions">
+                        <button class="primary" on:click={onLanding}>Land hyperfocus</button>
+                        {#if follow}
+                            <button class="next" on:click={moveOn} title={followText}>{followText}</button>
+                        {:else}
+                            <button on:click={keepGoing}>Keep going</button>
+                        {/if}
+                    </div>
+                {:else if harvestReady}
+                    <p>Harvest a young tree now for your <span aria-live="off">{focusedMin}</span> focused minutes at {earlyPct} of the usual rewards, or keep going{doneStep?.next ? ' with the next step' : follow ? ` with ${follow.description}` : ''} for the full tree and its sapling.</p>
                     <div class="note-actions">
                         <button class="primary" on:click={() => timer.harvestEarly()}>Harvest early</button>
                         {#if follow}
@@ -380,7 +398,7 @@ function onAmbient(e: Event) {
                         {/if}
                     </div>
                 {:else}
-                    <p>Early harvest opens in {readyIn}. {doneStep?.next ? 'Move on to the next step' : follow ? `Go back to ${follow.description}` : 'Pick your next task'} and keep this tree growing, or end the session now. It won't wither.</p>
+                    <p>Early harvest opens in <span aria-live="off">{readyIn}</span>. {doneStep?.next ? 'Move on to the next step' : follow ? `Go back to ${follow.description}` : 'Pick your next task'} and keep this tree growing, or end the session now. It won't wither.</p>
                     <div class="note-actions">
                         {#if follow}
                             <button class="primary next" on:click={moveOn} title={followText}>{followText}</button>
@@ -397,10 +415,10 @@ function onAmbient(e: Event) {
             <button on:click={() => toggleExtra('tasks')} class="control {extra === 'tasks' ? 'active-icon' : ''}" aria-label="Tasks" aria-pressed={extra === 'tasks'}>
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="6" height="6" rx="1" /><path d="m3 17 2 2 4-4" /><path d="M13 6h8" /><path d="M13 12h8" /><path d="M13 18h8" /></svg>
             </button>
-            <button on:click={onReset} class="control" aria-label={resetLabel}>
+            <button on:click={() => leaveSession('reset')} class="control" aria-label={resetLabel}>
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg>
             </button>
-            <button on:click={onMainButton} class="control main-action-btn" aria-label={$timer.running ? 'Pause' : 'Start'}>
+            <button on:click={onMainButton} class="control main-action-btn" aria-label={mainLabel}>
                 {#if $timer.running}
                     <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect width="4" height="16" x="6" y="4" rx="1" /><rect width="4" height="16" x="14" y="4" rx="1" /></svg>
                 {:else}
@@ -414,6 +432,8 @@ function onAmbient(e: Event) {
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></svg>
             </button>
         </div>
+
+        {#if $settings.timeBlocking}<PlanStrip {timer} {tracker} />{/if}
 
         <div class="today">
             <button class="goal" on:click={() => openForest('grove')} aria-label="{doneToday} of {goal} trees today">

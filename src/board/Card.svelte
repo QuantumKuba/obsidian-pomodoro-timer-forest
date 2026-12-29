@@ -7,7 +7,8 @@ import type { CardDragger } from './dnd'
 import type { BoardContext, FocusInfo } from './context'
 import Icon from '../tasks/Icon.svelte'
 import Pomodoros from '../tasks/Pomodoros.svelte'
-import { describeDue, describeStart, longDate, daysFromToday } from '../tasks/dates'
+import { clock, describeDue, describeStart, longDate, daysFromToday } from '../tasks/dates'
+import { plannedToday } from '../stores'
 import { ICONS } from '../assets/floraAssets'
 import { markdown } from './markdown'
 
@@ -26,6 +27,9 @@ export let canDrag = true
 
 let el: HTMLDivElement
 
+const note = ctx.view.note
+$: notePath = $note.path
+
 $: done = card.checked || role === 'done'
 $: dueInfo = due ? describeDue(due, done) : null
 $: startInfo = card.meta.start && !done ? describeStart(card.meta.start) : null
@@ -36,7 +40,9 @@ $: showAge = !done && role === 'active' && age >= 1
 $: sub = card.meta.subtasks
 /** Urgent and high priority also show as words, not only as the colour of the edge. */
 $: prio = card.meta.priority === 'highest' ? 'Urgent' : card.meta.priority === 'high' ? 'High' : ''
-$: hasMeta = !!prio || card.meta.actual > 0 || card.meta.expected > 0 || !!dueInfo || !!startInfo || !!card.meta.time || sub.total > 0 || showAge
+/** The card's next time block today, when time blocking is on. */
+$: planned = card.blockId && !done ? $plannedToday.get(`${notePath}#${card.blockId}`) : undefined
+$: hasMeta = !!planned || !!prio || card.meta.actual > 0 || card.meta.expected > 0 || !!dueInfo || !!startInfo || !!card.meta.time || sub.total > 0 || showAge
 
 function onPointerDown(e: PointerEvent) {
     if (canDrag) dragger.pointerDown(e, card.key, { lane: card.lane, index: card.index }, el)
@@ -93,6 +99,14 @@ async function move(dLane: number, dIndex: number) {
     next?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
 
+/** Finishes the card or opens it again. That can move it away, so the keyboard stays at its place. */
+function toggle() {
+    const { lane, index } = card
+    ctx.announce(`${done ? 'Opened again' : 'Finished'}: ${card.meta.label}`)
+    ctx.view.toggleCard(card.key)
+    ctx.focusPlace({ lane, index })
+}
+
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 
 function onKey(e: KeyboardEvent) {
@@ -106,7 +120,7 @@ function onKey(e: KeyboardEvent) {
         ctx.edit(card.key)
     } else if (e.key === ' ') {
         e.preventDefault()
-        ctx.view.toggleCard(card.key)
+        toggle()
     }
 }
 
@@ -147,7 +161,7 @@ const coinSvg = ICONS.coin
             class="check"
             class:on={done}
             aria-label={done ? 'Open this card again' : 'Finish this card'}
-            on:click|stopPropagation={() => ctx.view.toggleCard(card.key)}
+            on:click|stopPropagation={toggle}
         >
             <svg viewBox="0 0 20 20" aria-hidden="true">
                 <circle cx="10" cy="10" r="8.2" />
@@ -162,7 +176,7 @@ const coinSvg = ICONS.coin
                 aria-label={focus.running ? 'Pause the timer' : 'Resume the timer'}
                 on:click|stopPropagation={ctx.toggleTimer}
             >
-                <span class="pulse" aria-hidden="true"></span>{focus.remaining}
+                <span class="pulse" aria-hidden="true"></span>{focus.time}
             </button>
         {:else if !done}
             <button class="play" aria-label="Focus on this card" on:click|stopPropagation={() => ctx.view.focusCard(card.key, true)}>
@@ -182,6 +196,9 @@ const coinSvg = ICONS.coin
             <Pomodoros actual={card.meta.actual} expected={card.meta.expected} max={6} />
             {#if dueInfo}
                 <span class="chip {dueInfo.tone}" title="Due {longDate(due)}"><Icon name="calendar" size={10} />{dueInfo.text}</span>
+            {/if}
+            {#if planned}
+                <span class="chip plan" title="Planned today, {clock(planned.start)} to {clock(planned.end)}"><Icon name="clock" size={10} />{clock(planned.start)}</span>
             {/if}
             {#if card.meta.time}
                 <span class="chip"><Icon name="clock" size={10} />{card.meta.time}</span>
@@ -512,6 +529,10 @@ const coinSvg = ICONS.coin
 .chip.today {
     color: var(--pf-warn-text);
     background: color-mix(in srgb, var(--color-orange) 14%, transparent);
+}
+.chip.plan {
+    color: var(--text-accent);
+    background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
 }
 .chip.overdue {
     color: var(--pf-danger-text);

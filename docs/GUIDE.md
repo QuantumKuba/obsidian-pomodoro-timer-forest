@@ -15,6 +15,10 @@ A short guide to how the game layer of **Pomodoro Timer Forest** works. For the 
   - [Focusing on a card](#focusing-on-a-card)
   - [What finishing a card earns](#what-finishing-a-card-earns)
   - [Board statistics](#board-statistics)
+- [Time blocking: plan your day](#time-blocking-plan-your-day)
+  - [Planning](#planning)
+  - [Working from the plan](#working-from-the-plan)
+  - [What the notes look like](#what-the-notes-look-like)
 - [Rewards](#rewards)
 - [Levels and unlocks](#levels-and-unlocks)
 - [Building your village](#building-your-village)
@@ -58,6 +62,7 @@ A short guide to how the game layer of **Pomodoro Timer Forest** works. For the 
 | Timer + village panel (right sidebar) | Ribbon icon **Toggle timer panel** (timer), or the command *Open timer panel in the right sidebar* |
 | Full-page village | Ribbon icon **Open homestead village** (trees), or the command *Open homestead village (full view)* |
 | A Kanban board | Ribbon icon **Open a board** (kanban), or the command *Open a board…*: pick one of your boards, or create a new one |
+| The [day plan](#time-blocking-plan-your-day) (once *Time blocking* is on) | Ribbon icon **Open the day plan** (calendar with a clock), the strip under the timer, or the command *Open the day plan* |
 | Start / pause, reset, switch work/break | Commands *Start / pause timer*, *Reset timer*, *Switch timer mode (work / break)*, or click the timer |
 | Hyperfocus | Commands *Start hyperfocus session*, *Land hyperfocus session*, or click the status bar icon |
 
@@ -96,9 +101,9 @@ For ADHD brains and deep technical tasks, fixed 25-minute Pomodoro intervals can
 
 **Hyperfocus mode** turns the timer into an open-ended count-up focus journey with thoughtful scaffolding:
 
-- 🌊 **Ride the wave:** When a regular Pomodoro session finishes, the timer offers to transition smoothly into Hyperfocus without interruption or tree resets. Or, start Hyperfocus directly via the command *Start hyperfocus session* or by cycling the mode chip (`Focus` → `🌊 Hyperfocus` → `Break`).
+- 🌊 **Ride the wave:** When a regular Pomodoro session finishes, the timer offers to transition smoothly into Hyperfocus without interruption or tree resets. Or, start Hyperfocus directly via the command *Start hyperfocus session* (during a focus session it keeps the minutes you already have) or by cycling the mode chip (`Focus` → `🌊 Hyperfocus` → `Break`).
 - 🛡️ **Zero wither guarantee:** Stopping or resetting a Hyperfocus session is always treated as a successful landing, never a failure. If you focused for at least 10 minutes, you harvest your tree, earn full rewards, and collect your sapling. If you stop before 10 minutes, the session cancels cleanly without withering.
-- 🌱 **Gentle body check-ins:** Every 30 minutes (configurable), a soft chime or gentle banner prompts you to take a sip of water, relax your shoulders, and check the wall clock. Acknowledging check-ins earns bonus coins (up to +6🪙 per session).
+- 🌱 **Gentle body check-ins:** Every 45 minutes (configurable), a quiet notice, a soft chime or a system notification prompts you to take a sip of water, relax your shoulders, and check the wall clock. Acknowledging check-ins earns +5 Sunlight and +2 XP each when you land (for up to 6 per session).
 - 🌾 **Landing & breadcrumb note:** When you decide to land, the timer prompts for a quick "Where was I?" note (e.g., `Next: write integration test for auth`). This breadcrumb is saved to your session log and appended right below your active task, eliminating post-hyperfocus re-entry paralysis.
 - ⚖️ **Fair rewards & pacing:** Focus time earns 1.2 Sunlight/min and 1 Coin/10m for the first 90 minutes. Beyond 90 minutes, rewards continue at half-rate (0.6 Sunlight/min) to gently disincentivize marathon sessions. Finished time counts fairly toward your daily goal and task pomodoro totals (`minutes / 25`).
 - ☕ **Recovery breaks:** After landing, the timer recommends a proportional recovery break (up to 30 minutes) to help restore cognitive energy.
@@ -143,11 +148,14 @@ What the Kanban plugin writes carries over: Kanban dates (`@{2025-10-03}`), the 
 - **What a lane is for** is read from its title (*To do*, *In progress*, *Review*, *Done*, *Shipped*…, in several languages), shown by the icon next to it. Change it in the lane's ⋯ menu. Making a lane a done lane adds the Kanban plugin's **Complete** marker, so cards moved there are ticked off in both plugins.
 - **Card limits.** *Set a card limit…* writes it the Kanban way, `## Doing (3)`. The count turns orange when a lane holds more, and the thin bar under its title fills up as it gets full. Small limits are how work gets finished instead of just started.
 - Rename a lane by double-clicking its title. Move lanes left and right, collapse them, sort their cards by due date or priority, or delete them from the ⋯ menu. *Archive* in a done lane moves its cards to the board's archive.
+- **More lanes than fit?** A row of lane tabs appears above them, with the lanes in view marked. Click a tab to go to its lane, or step through the lanes with the **‹ ›** buttons next to the tabs. With a mouse you can also turn the wheel, drag a lane's header or empty space sideways, or use the scrollbar under the lanes. Over a lane with more cards than fit, the wheel scrolls those first; at the end, wait a moment and turn it again to move on to the next lanes. On a touch screen, swipe.
+
+  <img src="images/board-split.png" alt="A board in a split pane, with lane tabs and the previous and next buttons above the lanes" width="80%">
 
 ### Cards
 
 - **Add** cards with *Add a card*: Enter adds one and keeps the box open for the next, Shift+Enter starts a new line, Esc closes it.
-- **Drag** cards between lanes and within them. On a phone or tablet, press and hold a card for a moment, then drag. Esc cancels a drag.
+- **Drag** cards between lanes and within them. The empty space under a lane counts as its end. When the lane tabs show, drop a card on a tab to move it to the top of that lane. On a phone or tablet, press and hold a card for a moment, then drag. Esc cancels a drag.
 - **Click** a card to edit it. The editor has a 🍅 stepper for the planned pomodoros and a due date with *Today*, *Tomorrow* and *Next week* shortcuts. Enter saves.
 
   <img src="images/board-edit.png" alt="A card open in its editor, with the pomodoro stepper and the due date" width="100%">
@@ -161,7 +169,7 @@ Dates are read and written the way your board writes them: Kanban dates `@{2025-
 
 ### On a phone
 
-In a narrow pane (a phone, or a thin split on the desktop) the board shows **one lane at a time**. Swipe sideways to move between lanes, or tap a lane's name in the row of tabs above them; each tab shows how many cards the lane holds.
+In a narrow pane (a phone, or a thin split on the desktop) the board shows **one lane at a time**. Swipe sideways to move between lanes, or tap a lane's name in the row of tabs above them; each tab shows how many cards the lane holds. In a thin split on the desktop, the mouse wheel and the **‹ ›** buttons move one lane at a time.
 
 <p align="center">
   <img src="images/board-phone.png" alt="A board on a phone: one lane in view, with tabs for the other lanes above it" width="300">
@@ -206,6 +214,60 @@ The chart button in the board's header opens its statistics: cards finished this
   <img src="images/board-stats.png" alt="Board statistics" width="100%">
 </p>
 
+## Time blocking: plan your day
+
+Give tasks and cards a time of day, then work through them with the timer. It is **off by default**: turn it on under *Settings → Pomodoro Timer Forest → Time blocking*. While it is off, the plugin reads and watches nothing for it. It keeps the plan in your daily notes, so the *Daily notes* core plugin (or Periodic Notes) has to be on.
+
+<p align="center">
+  <img src="images/plan-day.png" alt="The day plan: open tasks on the left, today's blocks on the right, with the current block highlighted and the trees grown in it" width="100%">
+</p>
+
+### Planning
+
+The day plan opens in the right sidebar, and can be dragged anywhere else. In a pane that is wide enough, the open tasks sit next to the day and you can switch to a whole **week**; in a narrow one they open from **Plan a task** at the bottom.
+
+- **From the list:** press **+** to put a task in the next free time, or drag it to the time you want. The list has the open cards of your 12 most recently changed boards and the tasks of the notes the timer panel shows, due ones first. The length comes from the planned pomodoros that are left, breaks included.
+- **From a board:** drag a card onto a day plan that is open next to it, or use *Plan a time…* in the card's menu. Tasks in the timer panel have the same menu item. A planned card or task shows its time.
+
+  <img src="images/plan-board.png" alt="A board with the day plan open beside it" width="100%">
+
+- **Anything else:** type it in the field above the list, with a time (`12:30 - 13:15 Lunch`) or without. Clicking free time opens a form, and dragging over it sets the length too.
+- **Change it:** drag a block to move it, also to another day in the week, and drag its lower edge to resize it. Times snap to 15 minutes. Click a block to edit it, right-click it for more. Esc cancels a drag.
+- **From the keyboard:** ↑ and ↓ move a focused block, Shift with them resizes it, Enter edits, Space finishes, Delete removes.
+- **Yesterday's leftovers:** blocks you did not finish on the last planned day are offered above the plan. *Move to today* puts them in free times.
+
+<p align="center">
+  <img src="images/plan-week.png" alt="The week view: seven days side by side, with the planned time under each date" width="100%">
+</p>
+
+<p align="center">
+  <img src="images/plan-phone.png" alt="The day plan on a phone" width="300">
+</p>
+
+On a phone or tablet, press and hold a block or a task for a moment, then drag; a swipe still scrolls. The handle at the bottom of a block resizes it right away, and tapping free time adds a block there.
+
+### Working from the plan
+
+- The strip under the timer shows the current block, or the next one. Press ▶ on it, or on a block, to make that task the timer's task and start. The command *Focus on the current time block* does the same.
+- When a block begins you get a message; select it to start (*Tell me when a block begins* turns this off).
+- Finishing a block finishes its task or card, with the usual rewards, and a card finished on its board is done in the plan too. Nothing has to be ticked twice.
+- **Keeping to the plan pays:** a focus session on a block's task earns **10 % more Sunlight** when at least half of it falls inside the block (or, for a block shorter than the session, when the session covers at least half of the block). The first session in each block also counts for the quest *Keep 2 planned time blocks* and the achievement *True to the Hour*. Skipping or moving a block costs nothing.
+- The trees you grew in a block stand in its corner, and the line at the top shows how many minutes the open blocks will bring to your [islands](#the-archipelago-islands-for-the-things-you-work-on).
+- The **Garden Sundial** (level 2, in the market once time blocking is on) raises the bonus.
+
+### What the notes look like
+
+Blocks are list items under one heading of the daily note, in the format the [Day Planner](https://github.com/ivan-lednev/obsidian-day-planner) plugin uses:
+
+```markdown
+## Day planner
+
+- 09:00 - 10:30 [[Thesis#^k3x9a|Draft the methods section]]
+- [ ] 13:00 - 13:45 Lunch and a walk
+```
+
+A block for a task or card is a link to it, so whether it is done is only kept in one place; the task gets a block ID for that. Other blocks are ordinary tasks. You can write or change blocks in the note as well: `9:30`, `9.30` and `9:30 am` are all read, and a block with only a start time lasts 30 minutes. A change touches only the lines of that block, and what is indented under it moves along.
+
 ## Rewards
 
 | Source | Sunlight ☀️ | Coins 🪙 | XP |
@@ -218,6 +280,7 @@ The chart button in the board's header opens its statistics: cards finished this
 | [Finishing a card](#what-finishing-a-card-earns) on a board | | +3 to +7 | +6 to +28 |
 | [Board milestone](#what-finishing-a-card-earns) (10, 25, 50… cards) | 2 per card | 1 per 5 cards | 1 per card |
 | Finishing a break | Tea Gazebo perk | | +3 |
+| Focusing on a [planned block](#working-from-the-plan) at its time | +10 % of the session | | |
 | Harvesting a [crop](#garden-plots-and-crops) | | 2–15, by crop | 3–18, by crop |
 | Each daily quest | 20–35 | 3–4 | 15–25 |
 | Daily chest (all three quests) | +60 | +10 | +40, plus a sapling |
@@ -268,6 +331,7 @@ The full table lives in the [spec](../FOREST_SPEC.md#3-flora-catalog).
 | Hearth Campfire | The village fades more slowly on days off |
 | Friendly Scarecrow | Crops grow + % faster |
 | Chicken Coop | + Coins with your first tree of the day (fresh eggs) |
+| Garden Sundial (with [time blocking](#time-blocking-plan-your-day) on) | + % Sunlight on sessions that keep to your plan |
 | Notice Board ([charter](#the-village-charter) only) | One more neighbours' request can be open at once |
 
 - **Paths, brooks and bridges** shape the ground. Put a footbridge on a brook tile.
@@ -298,7 +362,7 @@ Villagers come out as your village gets livelier and gains buildings. They walk 
 
 Click a villager and they'll tell you how today is going. They cheer when you finish a tree, a quest or a level. The first four are [residents](#neighbours-and-their-requests) with names; one with a little envelope over their head has a request for you, and will tell you about it.
 
-With *Low animation frame rate* on, or when your system asks for reduced motion, everyone stands still instead.
+With *Lower frame rate* on, or when your system asks for reduced motion, everyone stands still instead.
 
 <p align="center">
   <img src="images/day-cycle.png" alt="The same village at dawn, midday, dusk and night" width="90%">
@@ -413,9 +477,9 @@ There are twelve, each with its own source: one per charter chapter (Carved Hear
   <img src="images/panel-journey.png" alt="The Journey tab: today's quests, the daily chest and achievements" width="300">
 </p>
 
-Each morning the *Journey* tab shows **three quests**, picked by date. They are things like *Focus for 75 minutes*, *Check off 3 tasks*, *Take a proper break*, *Focus on a specific task* or *Tend your village*. Once you use [boards](#kanban-boards), *Finish 2 cards on a board* and *Finish a card you focused on* join them. Each finished quest also leaves a care item for your [Heart Tree](#the-heart-tree-and-mission-finds). Finish all three to open the **daily chest**.
+Each morning the *Journey* tab shows **three quests**, picked by date. They are things like *Focus for 75 minutes*, *Check off 3 tasks*, *Take a proper break*, *Focus on a specific task* or *Tend your village*. Once you use [boards](#kanban-boards), *Finish 2 cards on a board* and *Finish a card you focused on* join them, and with [time blocking](#time-blocking-plan-your-day) on, *Keep 2 planned time blocks*. Each finished quest also leaves a care item for your [Heart Tree](#the-heart-tree-and-mission-finds). Finish all three to open the **daily chest**.
 
-There are **27 achievements** (first tree, streaks, focus hours, tasks, finished cards, estimates on target, a cleared board, breaks, harvests, full plot, a Rooted Heart Tree, half the ornaments, and more), each with a reward and a progress bar.
+There are **35 achievements** (first tree, streaks, focus hours, tasks, finished cards, estimates on target, a cleared board, planned blocks kept, breaks, harvests, full plot, a Rooted Heart Tree, half the ornaments, and more), each with a reward and a progress bar.
 
 ## Streaks, vitality and withering
 
@@ -466,7 +530,7 @@ Under *Settings → Pomodoro Timer Forest → Forest & homestead*:
 | Celebration effects | Petals, sparkles and the reward card. |
 | Forest chimes | Synthesized sound effects. |
 | Log trees to daily note | Adds a Dataview-friendly line to today's daily note for every tree. |
-| Low animation frame rate | Also pauses the village animations. |
+| Lower frame rate | Uses less CPU. The clock updates once a second, and the timer dial and the village stand still. |
 
 The village animations also stop when your system asks for reduced motion.
 
@@ -478,6 +542,15 @@ Under *Boards*:
 | Count pomodoros on cards | Finished sessions add a 🍅 to the focused card, even with task tracking off (on by default). |
 | Move ticked-off cards to the done lane | Ticking a card off on the board also moves it to the done lane (on by default). |
 | Mark cards as stale after | Days in an in-progress lane before a card turns orange (5; 0 turns it off). |
+
+Under *Time blocking*:
+
+| Setting | What it does |
+|---|---|
+| Plan the day in time blocks | Turns the [day plan](#time-blocking-plan-your-day) on (off by default). |
+| Heading in the daily note | Blocks are listed under this heading (*Day planner*). It is added when a note does not have it. |
+| Planned hours | Tasks are placed from the first hour on, and free time is counted up to the second (8:00 to 18:00). |
+| Tell me when a block begins | A message, with your notification and sound settings (on by default). |
 
 If daily-note logging is on, each tree adds a line like this:
 
@@ -505,7 +578,8 @@ Everything is stored locally in the plugin's `data.json` inside your vault (`.ob
   - task tracking updates the `[🍅:: …]` field on the task you focus on ([how it works](TIMER.md#task-tracking));
   - session logging writes to your daily note, weekly note or a note you choose;
   - *Log trees to daily note* adds one line per tree to today's daily note;
-  - the Kanban boards you open with it: each change you make on a board is written to that note, and focusing a card gives it a block ID such as `^a1b2c3`.
+  - the Kanban boards you open with it: each change you make on a board is written to that note, and focusing a card gives it a block ID such as `^a1b2c3`;
+  - time blocking (off by default) writes blocks to your daily notes, creating a note when you plan a day that has none, and gives a planned task a block ID.
 
   Its own data is saved in the plugin's `data.json`.
 - **Clipboard.** Written only when you press *Copy dashboard JSON* (or run the matching command).

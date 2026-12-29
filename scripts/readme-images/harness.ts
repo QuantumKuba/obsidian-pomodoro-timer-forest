@@ -3,13 +3,14 @@
  * (no Obsidian needed) so they can be screenshotted for the README.
  * Scene is chosen with ?scene=…&tab=…&select=…
  */
+import { mount } from 'svelte'
 import { readable, writable } from 'svelte/store'
 import TimerViewComponent from '../../src/TimerViewComponent.svelte'
 import TasksComponent from '../../src/TasksComponent.svelte'
 import { nestTasks } from '../../src/tasks/hierarchy'
 import type { TaskItem, TaskGroup } from '../../src/Tasks'
 import { addDays, today } from '../../src/tasks/dates'
-import { settings } from '../../src/stores'
+import { settings, todayBlocks } from '../../src/stores'
 import STYLES_CSS from '../../styles.css'
 import ForestComponent from '../../src/forest/ForestComponent.svelte'
 import { activePlantStore, gamificationStore, setPlugin, viewedIsland } from '../../src/stores'
@@ -19,6 +20,7 @@ import type { PlacedHomesteadItem, RewardEvent } from '../../src/types/forest'
 import { SCENE_CSS } from '../../src/render/sceneCss'
 import { village } from './sample-data'
 import { mountBoard } from './board-scene'
+import { mountPlan } from './plan-scene'
 import { MARKETING_SCENES, NO_TASKS, NO_TRACKER, mountMarketing } from './marketing'
 
 // main.ts injects this once for every view in the real plugin
@@ -125,7 +127,7 @@ if (q.get('settle')) document.head.appendChild(Object.assign(document.createElem
 const LIGHT_THEME = `:root{--background-primary:#fff;--background-primary-alt:#fafafa;--background-secondary:#f6f6f6;--background-secondary-alt:#e3e3e3;
 --background-modifier-border:#e0e0e0;--background-modifier-border-hover:#d4d4d4;--background-modifier-hover:rgba(0,0,0,.045);--background-modifier-form-field:#fff;
 --text-normal:#222;--text-muted:#5c5c5c;--text-faint:#ababab;--text-accent:#8a5cf5;--interactive-normal:#fff;--interactive-accent:#8a5cf5;--interactive-accent-hover:#7b4ef0;
---color-red:#e93147;--color-orange:#ec7500;--color-yellow:#e0ac00;--color-green:#08b94e;--color-blue:#086ddd;--color-cyan:#00bfbc}
+--color-red:#e93147;--color-orange:#ec7500;--color-yellow:#e0ac00;--color-green:#08b94e;--color-blue:#086ddd;--color-cyan:#00bfbc;--color-purple:#7852ee;--color-pink:#d53984}
 button,input,select{color:var(--text-normal)} button{box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 1px rgba(0,0,0,.06)} input{background:var(--background-modifier-form-field);border:1px solid var(--background-modifier-border)}`
 
 const app = document.getElementById('app')!
@@ -141,6 +143,7 @@ const cloneTimer = (elapsed: number, running: boolean, inSession: boolean) => {
 const SIDEBAR_CARDS: Record<string, RewardEvent> = { 'sidebar-reward': harvest, 'sidebar-levelup': levelup, 'sidebar-rank': rank, 'sidebar-request': request }
 
 if (MARKETING_SCENES.includes(scene)) {
+    document.head.appendChild(Object.assign(document.createElement('style'), { textContent: STYLES_CSS }))
     mountMarketing(scene, q, g, app)
 } else if (scene === 'sidebar' || scene in SIDEBAR_CARDS) {
     const ratio = 0.62
@@ -154,13 +157,18 @@ if (MARKETING_SCENES.includes(scene)) {
         document.head.appendChild(Object.assign(document.createElement('style'), { textContent: LIGHT_THEME }))
     }
     if (q.get('mobile') === '1') document.body.classList.add('is-mobile', 'is-phone')
-    new TimerViewComponent({
+    if (q.get('plan') === '1') {
+        settings.update((s) => ({ ...s, timeBlocking: true }))
+        const at = new Date().getHours() * 60 + new Date().getMinutes()
+        todayBlocks.set([{ start: at - 20, end: at + 40, label: 'Draft the methods section', done: false } as any])
+    }
+    mount(TimerViewComponent, {
         target: app,
         props: { timer: cloneTimer(idle ? 0 : ratio * 25 * 60000, !idle, !idle) as any, tasks: NO_TASKS, tracker: NO_TRACKER, render: () => {} },
     })
 } else if (scene === 'tasks') {
     mountTasks()
-} else if (scene === 'board') {
+} else if (scene === 'board' || scene === 'plan') {
     document.head.appendChild(Object.assign(document.createElement('style'), { textContent: STYLES_CSS }))
     const light = q.get('theme') === 'light'
     document.body.classList.add(light ? 'theme-light' : 'theme-dark')
@@ -173,7 +181,15 @@ if (MARKETING_SCENES.includes(scene)) {
     }))
     ;(HTMLElement.prototype as any).empty = function () { this.textContent = '' }
     rewardEvents.set([])
-    mountBoard(app, q, g, rewardEvents)
+    if (scene === 'plan') {
+        // Obsidian's modal, near enough
+        document.head.appendChild(Object.assign(document.createElement('style'), {
+            textContent: `.modal-container{position:fixed;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.45);z-index:50}
+            .modal{width:min(560px,92vw);padding:16px 20px 20px;border-radius:12px;background:var(--background-primary);border:1px solid var(--background-modifier-border)}
+            .modal h3{margin:0 0 14px;font-size:1.15rem}.mod-cta{background:var(--interactive-accent)!important;color:var(--text-on-accent)!important}.mod-warning{color:var(--color-red)!important}`,
+        }))
+        mountPlan(app, q, g)
+    } else mountBoard(app, q, g, rewardEvents)
 } else {
     // The shared --pf-* tokens live in styles.css; ?theme=light as in the other scenes
     document.head.appendChild(Object.assign(document.createElement('style'), { textContent: STYLES_CSS }))
@@ -183,7 +199,7 @@ if (MARKETING_SCENES.includes(scene)) {
     }
     const full = scene === 'homestead'
     if (scene === 'homestead') rewardEvents.set([])
-    new ForestComponent({ target: app, props: { full, activeTab: (q.get('tab') as any) || 'village' } })
+    mount(ForestComponent, { target: app, props: { full, activeTab: (q.get('tab') as any) || 'village' } })
     const click = q.get('click')
     if (click) {
         requestAnimationFrame(() => setTimeout(() => {
@@ -285,7 +301,7 @@ function mountTasks() {
         const esc = content.replace(/&/g, '&amp;').replace(/</g, '&lt;')
         el.innerHTML = `<p>${esc.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/(#[\w-]+)/g, '<a style="color:var(--text-accent,#a99cf7)">$1</a>')}</p>`
     }
-    new TasksComponent({ target: app, props: { tasks, tracker: fake, render } })
+    mount(TasksComponent, { target: app, props: { tasks, tracker: fake, render } })
 
     // ?click=<css selector>[&nth=n] presses a control before the screenshot
     const sel = q.get('press')

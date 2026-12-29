@@ -34,7 +34,7 @@ await esbuild.build({
     platform: 'node',
     format: 'cjs',
     target: 'node18',
-    loader: { '.css': 'text' },
+    loader: { '.css': 'text', '.svelte': 'empty' },
     alias: {
         obsidian: path.join(root, 'scripts/readme-images/obsidian-stub.ts'),
         'clock.worker': path.join(testDir, 'clock-worker-stub.ts'),

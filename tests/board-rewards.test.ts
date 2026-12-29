@@ -246,3 +246,25 @@ test('lane roles chosen by hand change what counts as done', () => {
     change(board({ 'To do': [], 'Shipped to client': ['A'] }))
     assert.equal(cardEvents(t).length, 1)
 })
+
+test('deleting a card with the same text as a finished one earns nothing', () => {
+    const { t, watcher, file, change } = setup()
+    watcher.observe(file, board({ 'To do': ['Weekly review', 'Other'], Done: ['Weekly review'] }))
+    change(board({ 'To do': ['Other'], Done: ['Weekly review'] }))
+    assert.equal(cardEvents(t).length, 0)
+    // Finishing a second one for real still pays
+    change(board({ 'To do': ['Weekly review', 'Other'], Done: ['Weekly review'] }))
+    change(board({ 'To do': ['Other'], Done: ['Weekly review', 'Weekly review'] }))
+    assert.equal(cardEvents(t).length, 1)
+})
+
+test('a card that gets a block id after being paid is not paid again that day', () => {
+    const { t, watcher, file, change } = setup()
+    watcher.observe(file, board({ 'To do': ['Write', 'Other'], Done: [] }))
+    change(board({ 'To do': ['Other'], Done: ['Write'] }))
+    change(board({ 'To do': ['Write', 'Other'], Done: [] }))
+    change(board({ 'To do': ['Write ^ab12', 'Other'], Done: [] }))
+    change(board({ 'To do': ['Other'], Done: ['Write ^ab12'] }))
+    assert.equal(cardEvents(t).length, 1)
+    assert.equal(t.g.boards['Projects/Launch.md'].shipped, 1)
+})

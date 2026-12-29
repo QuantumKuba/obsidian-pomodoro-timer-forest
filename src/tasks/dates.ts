@@ -69,3 +69,8 @@ export function relativeDays(iso: string): string {
     if (d === -1) return 'yesterday'
     return d > 0 ? `in ${d} days` : `${-d} days ago`
 }
+
+const clockFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
+
+/** Minutes since midnight as a time of day, the way the user's region writes it: "14:30", "2:30 PM". */
+export const clock = (minutes: number) => clockFormat.format(new Date(2000, 0, 1, 0, minutes))

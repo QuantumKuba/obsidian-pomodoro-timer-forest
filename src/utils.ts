@@ -1,5 +1,5 @@
 import { type App, TFile, moment } from 'obsidian'
-import { type TimerLog } from 'Logger'
+import type { TimerLog } from 'Logger'
 import {
     getDailyNote,
     createDailyNote,
@@ -101,7 +101,7 @@ export const join = (...partSegments: string[]): string => {
     return newParts.join('/')
 }
 
-export const getDailyNoteFile = async (): Promise<TFile> => {
+export const getDailyNoteFile = async (): Promise<TFile | undefined> => {
     const file = getDailyNote(moment(), getAllDailyNotes())
     if (!file) {
         return await createDailyNote(moment())
@@ -109,7 +109,7 @@ export const getDailyNoteFile = async (): Promise<TFile> => {
     return file
 }
 
-export const getWeeklyNoteFile = async (): Promise<TFile> => {
+export const getWeeklyNoteFile = async (): Promise<TFile | undefined> => {
     const file = getWeeklyNote(moment(), getAllWeeklyNotes())
     if (!file) {
         return await createWeeklyNote(moment())

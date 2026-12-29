@@ -55,7 +55,7 @@ The loop is designed to pull you back daily without punishing you for resting.
 | Action | Sunlight ☀️ | Coins 🪙 | XP | Other |
 |---|---|---|---|---|
 | Finish a focus session (25m) | ~30 (1.2/min) | ~2 (1 per 10m) | 1/min | +1 sapling of the species grown, +12 vitality |
-| Hyperfocus landing (≥10m) | 1.2/min (≤90m) + 0.6/min (>90m) | 1 per 10m (≤90m) + 1 per 20m (>90m) + check-ins | 1/min (≤90m) + 0.5/min (>90m) | +1 sapling, +12 vitality, fair pomodoro equivalents |
+| Hyperfocus landing (≥10m) | 1.2/min (≤90m) + 0.6/min (>90m) + check-ins | 1 per 10m (≤90m) + 1 per 20m (>90m) | 1/min (≤90m) + 0.5/min (>90m) + check-ins | +1 sapling, +12 vitality, fair pomodoro equivalents |
 | Harvest early (focused task done, ≥5m) | 75% of 1.2/min | 75% of 1 per 10m | 0.75/min | Young tree in the grove, +4 vitality, no sapling |
 | First tree of the day | | | +10 | |
 | Reach the daily goal (setting, default 4) | +40 | +5 | +20 | |
@@ -64,11 +64,12 @@ The loop is designed to pull you back daily without punishing you for resting.
 | Finish a Kanban card (ticked, or moved into a done lane) | | 3 (+2 focus, +2 on time) | 6 (+2/🍅 up to 8, +4 estimate on target, +2 lanes within limits) | Counts as a task; shares the 30/day cap and once/day rule |
 | Board milestone (10, 25, 50, 100, 250, 500 cards on one board) | 2 × cards | cards / 5 | cards | Once per board |
 | Clear a board (every card done, ≥5 cards) | 30 | 4 | 25 | Once per board per day |
+| Focus on a planned time block at its time | +10% (+ Sundial) | | | See section 9 |
 | Finish a break | Tea Gazebo perk | | 3 | |
 | Harvest a ripe crop | | 2–15 by crop | 3–18 by crop | Plot is re-sown; counts as a village action |
 | Daily quest (3/day, deterministic by date) | 20–35 | 3–4 | 15–25 | Auto-claimed |
 | Daily chest (all 3 quests) | 60 | 10 | 40 | + random unlocked sapling |
-| Achievement (25) | varies | varies | varies | |
+| Achievement (35) | varies | varies | varies | |
 | Level up | 25 × level | 3 × level | | Unlocks species, buildings, biomes, land |
 
 - **Sunlight** comes from focus; **Coins** mostly from tasks and quests. Tasks are worth ticking off.
@@ -80,7 +81,7 @@ The loop is designed to pull you back daily without punishing you for resting.
 - **Hyperfocus mode** (setting, on by default): an open-ended count-up timer tailored for ADHD flow. Starts standalone via command or cycles from standard focus via the "Ride the wave" prompt.
   - **Growth stages**: absolute minutes (seed: 0–15m, sprout: 15–40m, sapling: 40–75m, mature: 75m+). Dial ring fills up smoothly to 1.0 at 90 minutes.
   - **Rewards**: full rate up to 90 minutes (`1.2·m` sunlight, `floor(m/10)` coins, `m` XP); beyond 90 minutes, additional time accrues at half rate (`0.6·m` sunlight, `1 per 20m` coins, `0.5·m` XP) with building/streak multipliers applied.
-  - **Body check-in bonus**: acknowledging check-in prompts awards +1 Coin per check-in (capped at 6 Coins).
+  - **Body check-in bonus**: acknowledging check-in prompts awards +5 Sunlight and +2 XP per check-in on landing (capped at 6 check-ins).
   - **Pomodoro equivalents**: awards `floor(m / workLen)` pomodoros towards daily goals, `completedPomodoros`, and focused task actual counts.
   - **Immunity from withering**: early termination or reset never withers the tree; stopping at ≥10m lands and harvests the tree and sapling, while stopping <10m cancels cleanly.
   - **Breadcrumb logging**: captures an optional re-entry note recorded to markdown task sub-bullets and session logs.
@@ -115,6 +116,7 @@ Perks scale with level: `base + perLevel × (level − 1)`. Upgrade cost: `0.6 �
 | Cobblestone Path | 1 | 15 / 1 | | 1 | — (ground tile) |
 | Stone Lantern | 1 | 60 / 6 | | 3 | +10% (+5%) Sunlight 19:00–05:00 |
 | Garden Bench | 1 | 80 / 8 | | 3 | +1 (+1) Coin per task |
+| Garden Sundial | 2 | 140 / 14 | ✓ | 3 | +5% (+5%) Sunlight on sessions that keep to the plan (offered with time blocking on) |
 | Babbling Brook | 2 | 25 / 2 | | 1 | — (water tile) |
 | Village Well | 2 | 200 / 20 | ✓ | 5 | +10% (+5%) Coins per session |
 | Wooden Footbridge | 3 | 120 / 12 | | 1 | — (sits on water) |
@@ -292,3 +294,24 @@ Boards are notes in the [Kanban plugin](https://github.com/mgmeyers/obsidian-kan
 ```
 
 `history` keeps the last 60 finished cards. `cards` only holds cards still on the board and is written only when a card appears, moves or disappears.
+
+---
+
+## 9. Time Blocking
+
+Off by default (`settings.timeBlocking`). While it is off, `PlanService` registers no listeners and reads no notes, and the ribbon icon, menu items, chips, quest and Sundial are not offered.
+
+**Format.** List items under one heading (`settings.planHeading`, "Day planner") of the daily note, as in the [Day Planner](https://github.com/ivan-lednev/obsidian-day-planner) plugin: `- 09:00 - 10:30 text`. The note's path comes from the Daily notes or Periodic Notes settings.
+
+| Block | Line | Done when |
+|---|---|---|
+| Of a task or card | `- 09:00 - 10:30 [[Note#^id\|Title]]`, without a checkbox | The linked task is ticked, or the card is in a done lane |
+| Of its own | `- [ ] 13:00 - 13:45 Lunch` | Its checkbox is ticked |
+
+A linked block has no checkbox on purpose: a second one would pay twice and show up twice in task queries.
+
+**Editing.** `src/plan/PlanModel.ts` is pure and unit-tested. An edit finds a block by its line and exact text, changes only its lines, and gives up when the note changed in the meantime. Moving to another day writes the new day first, so a failure leaves a duplicate rather than a loss.
+
+**Reading.** Only the days on screen and today are read, with the notes their blocks link to; they are read again when one of those files changes. The task list reads the 12 most recently changed boards when it is opened.
+
+**Rewards.** A session keeps to the plan when the timer's task is the block's and the two overlap by at least half of the shorter one. Each such session gets the bonus; each block counts once a day (`dailyLogs[date].keptBlocks`) toward `lifetimeStats.blocksKept`, the `plan_block` quest and the `plan_25` achievement.

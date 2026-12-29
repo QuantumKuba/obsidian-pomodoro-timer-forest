@@ -2,7 +2,7 @@
 import type TaskTracker from 'TaskTracker'
 import type Tasks from 'Tasks'
 import type { TaskItem } from 'Tasks'
-import { settings } from 'stores'
+import { pluginInstance, settings } from 'stores'
 import { Menu } from 'obsidian'
 import Icon from './tasks/Icon.svelte'
 import Pomodoros from './tasks/Pomodoros.svelte'
@@ -141,6 +141,14 @@ const showTaskMenu = (item: TaskItem) => (e: MouseEvent) => {
             .setIcon('target')
             .onClick(() => select(item)),
     )
+    if ($settings.timeBlocking && !item.checked) {
+        menu.addItem((i) =>
+            i
+                .setTitle('Plan a time…')
+                .setIcon('calendar-clock')
+                .onClick(() => pluginInstance?.plan?.compose({ task: item })),
+        )
+    }
     const first = (item.subtasks?.total ?? 0) > (item.subtasks?.done ?? 0) && !item.checked ? nextStep(list, item).next : undefined
     if (first) {
         menu.addItem((i) =>

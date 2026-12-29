@@ -1,4 +1,5 @@
-import { TFile, WorkspaceLeaf, type ViewState } from 'obsidian'
+import type { TFile } from 'obsidian'
+import { WorkspaceLeaf, type ViewState } from 'obsidian'
 import type PomodoroTimerPlugin from '../main'
 import { BOARD_FRONTMATTER_KEY } from './BoardModel'
 import { KANBAN_PLUGIN_ID, kanbanPluginEnabled } from './cards'

@@ -1,11 +1,12 @@
 <script lang="ts">
 import { settings } from 'stores'
+import { MAX_MINUTES } from 'Settings'
 
 const updateLen = (key: 'workLen' | 'breakLen', min: number) => (e: Event) => {
     const target = e.target as HTMLInputElement
     const value = parseInt(target.value)
     settings.update((s) => {
-        if (value >= min) {
+        if (value >= min && value <= MAX_MINUTES) {
             s[key] = value
         }
         target.value = s[key].toString()
@@ -39,6 +40,7 @@ const flip = (key: Flag) => (e: MouseEvent) => {
                 value={$settings.workLen}
                 on:change={updateLen('workLen', 1)}
                 min="1"
+                max={MAX_MINUTES}
                 type="number"
                 inputmode="numeric"
             />
@@ -49,6 +51,7 @@ const flip = (key: Flag) => (e: MouseEvent) => {
                 value={$settings.breakLen}
                 on:change={updateLen('breakLen', 0)}
                 min="0"
+                max={MAX_MINUTES}
                 type="number"
                 inputmode="numeric"
             />

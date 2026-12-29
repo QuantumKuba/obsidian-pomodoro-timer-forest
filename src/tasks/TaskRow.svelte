@@ -3,7 +3,8 @@ import type { TaskItem } from 'Tasks'
 import TaskItemComponent from 'TaskItemComponent.svelte'
 import Icon from './Icon.svelte'
 import Pomodoros from './Pomodoros.svelte'
-import { describeDue, describeStart, longDate } from './dates'
+import { clock, describeDue, describeStart, longDate } from './dates'
+import { plannedToday } from '../stores'
 
 export let item: TaskItem
 /** The task the timer is focused on. */
@@ -31,7 +32,9 @@ $: rolledUp = sub.total > 0 && (rollup.actual > item.actual || rollup.expected >
 $: ratio = item.expected > 0 ? Math.min(100, (item.actual / item.expected) * 100) : 0
 $: due = item.due ? describeDue(item.due, item.checked) : null
 $: start = item.start ? describeStart(item.start) : null
-$: hasMeta = item.actual > 0 || item.expected > 0 || !!due || !!start || !!item.lane || sub.total > 0
+/** The task's next time block today, when time blocking is on. */
+$: planned = item.blockLink ? $plannedToday.get(`${item.path}#${item.blockLink.trim().slice(1)}`) : undefined
+$: hasMeta = !!planned || item.actual > 0 || item.expected > 0 || !!due || !!start || !!item.lane || sub.total > 0
 </script>
 
 <!-- The whole row is a pointer shortcut; keyboard and screen readers use the status button -->
@@ -49,7 +52,7 @@ $: hasMeta = item.actual > 0 || item.expected > 0 || !!due || !!start || !!item.
     on:click={onSelect}
     on:contextmenu|preventDefault={onMenu}
 >
-    <button class="status" aria-pressed={active} aria-label="Focus on this task" on:click|stopPropagation={onSelect}>
+    <button class="status" aria-pressed={active} aria-label="Focus on {item.description}{item.checked ? ', done' : ''}" on:click|stopPropagation={onSelect}>
         <Icon name={item.checked ? 'check-circle' : 'circle'} size={14} />
     </button>
 
@@ -79,6 +82,9 @@ $: hasMeta = item.actual > 0 || item.expected > 0 || !!due || !!start || !!item.
                         <span class="roll-dot" aria-hidden="true"></span>{rollup.actual}{rollup.expected > 0 ? `/${rollup.expected}` : ''} in all
                     </span>
                 {/if}
+                {#if planned}
+                    <span class="chip plan" title="Planned today, {clock(planned.start)} to {clock(planned.end)}"><Icon name="clock" size={10} />{clock(planned.start)}</span>
+                {/if}
                 {#if start}
                     <span class="chip start {start.tone}" title="Start date: {longDate(item.start)}">
                         <Icon name="play" size={10} filled />{start.text}
@@ -96,7 +102,7 @@ $: hasMeta = item.actual > 0 || item.expected > 0 || !!due || !!start || !!item.
     <button
         class="edit"
         class:on={editing}
-        aria-label="Edit pomodoros and dates"
+        aria-label="Edit pomodoros and dates of {item.description}"
         aria-expanded={editing}
         on:click|stopPropagation={onEdit}
     >
@@ -274,6 +280,9 @@ $: hasMeta = item.actual > 0 || item.expected > 0 || !!due || !!start || !!item.
 }
 .chip.later {
     color: var(--text-muted);
+}
+.chip.plan {
+    color: var(--text-accent);
 }
 .chip.soon {
     color: var(--pf-warn-text);

@@ -1,16 +1,16 @@
-import PomodoroTimerPlugin from 'main'
+import type PomodoroTimerPlugin from 'main'
 import { TFile, type CachedMetadata } from 'obsidian'
 import { extractTaskComponents } from 'utils'
 import { writable, derived, type Readable, type Writable } from 'svelte/store'
 
 import type { TaskFormat } from 'Settings'
-import type { Unsubscriber } from 'svelte/motion'
+import type { Unsubscriber } from 'svelte/store'
 import { DESERIALIZERS } from 'serializer'
 import type { TaskLineEdits } from 'serializer/TaskLineEditor'
 import TaskWriter from 'TaskWriter'
 import { settings } from 'stores'
 import { BOARD_FRONTMATTER_KEY, parseBoard } from 'board/BoardModel'
-import { stripKanbanDates } from 'board/cards'
+import { stripKanbanDates } from 'serializer/TaskLineEditor'
 import { nestTasks, type TaskNesting } from 'tasks/hierarchy'
 
 export type TaskItem = {
@@ -235,7 +235,7 @@ export default class Tasks implements Readable<TaskStore> {
     }
 
     public destroy() {
-        for (let unsub of this.unsubscribers) {
+        for (const unsub of this.unsubscribers) {
             unsub()
         }
     }
@@ -263,7 +263,7 @@ export function resolveTasks(
             for (let i = board.archive.heading; i < board.archive.end; i++) archived.add(i)
     }
 
-    let cache: Record<number, TaskItem> = {}
+    const cache: Record<number, TaskItem> = {}
     const lines = content.split('\n')
     // The list item each list item sits under, so subtasks can be told from their parents
     const parents = new Map<number, number>()
@@ -276,23 +276,23 @@ export function resolveTasks(
         if (parent >= 0 && (parent >= line || (parent === 0 && indent(line) <= indent(0)))) parent = -1
         parents.set(line, parent)
     }
-    for (let rawElement of metadata.listItems || []) {
+    for (const rawElement of metadata.listItems || []) {
         if (rawElement.task) {
-            let lineNr = rawElement.position.start.line
+            const lineNr = rawElement.position.start.line
             if (archived.has(lineNr)) continue
-            let line = lines[lineNr]
+            const line = lines[lineNr]
 
             const components = extractTaskComponents(line)
             if (!components) {
                 continue
             }
             // On a board, Kanban dates go first: the task fields are read from the end of the line
-            let detail = DESERIALIZERS[format].deserialize(board ? stripKanbanDates(components.body) : components.body)
+            const detail = DESERIALIZERS[format].deserialize(board ? stripKanbanDates(components.body) : components.body)
 
-            let [actual, expected] = detail.pomodoros.split('/')
+            const [actual, expected] = detail.pomodoros.split('/')
 
             const dateformat = 'YYYY-MM-DD'
-            let item: TaskItem = {
+            const item: TaskItem = {
                 text: line,
                 path: file.path,
                 fileName: file.name,

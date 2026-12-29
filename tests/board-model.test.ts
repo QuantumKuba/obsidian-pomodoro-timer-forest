@@ -16,6 +16,7 @@ import {
     parseBoard,
     readCardMeta,
     renameLane,
+    setBoardDedication,
     setBoardSetting,
     setCardBlockId,
     setCardChecked,
@@ -320,4 +321,61 @@ test('any note can become a board', () => {
     const withFm = makeBoard('---\ntags: [x]\n---\nbody')
     assert.equal(withFm, '---\ntags: [x]\nkanban-plugin: board\n---\nbody')
     assert.equal(hasBoardFrontmatter(withFm), true)
+})
+
+const boardOf = (...cards: string[]) => parseBoard(['---', 'kanban-plugin: board', '---', '', '## To do', '', ...cards].join('\n'))
+
+test('a code block in a card does not swallow the cards below it', () => {
+    for (const card of [['- [ ] ```js', '\tcode()', '\t```'], ['- [ ] Snippet', '\t```x``` inline'], ['- [ ] Open', '\t```js', '\tnever closed']]) {
+        const doc = boardOf(...card, '- [ ] Second', '- [ ] Third')
+        assert.deepEqual(doc.lanes[0].cards.map((c) => c.end - c.start), [card.length, 1, 1])
+    }
+})
+
+test('editing a card keeps the nesting of a checklist indented with two spaces', () => {
+    const doc = boardOf('- [ ] Trip', '  - [ ] a', '    - [ ] a1')
+    const card = doc.lanes[0].cards[0]
+    assert.equal(card.text, 'Trip\n- [ ] a\n  - [ ] a1')
+    assert.ok(updateCardText(doc, card, card.text.replace('a1', 'b1')).endsWith('- [ ] Trip\n\t- [ ] a\n\t  - [ ] b1'))
+})
+
+test('editing only the first line of a card leaves the lines under it exactly as written', () => {
+    const doc = boardOf('- [ ] Trip', '  - [ ] a  ', '    - [ ] a1')
+    assert.ok(updateCardText(doc, doc.lanes[0].cards[0], 'Travel\n- [ ] a\n  - [ ] a1').endsWith('- [ ] Travel\n  - [ ] a  \n    - [ ] a1'))
+})
+
+test('editing a card whose text starts under an empty first line does not write it twice', () => {
+    const doc = boardOf('- [ ] ', '\tnote')
+    assert.ok(updateCardText(doc, doc.lanes[0].cards[0], 'edited').endsWith('- [ ] edited'))
+})
+
+test('collapsed lanes stay collapsed when lanes are moved, deleted or added', () => {
+    const board = (list: boolean[]) => parseBoard(setBoardSetting(parseBoard('---\nkanban-plugin: board\n---\n\n## A\n\n\n## B\n\n\n## C\n'), 'list-collapse', list))
+    const collapsed = (text: string) => {
+        const doc = parseBoard(text)
+        const list = doc.settings!.data['list-collapse'] as boolean[]
+        return doc.lanes.filter((_, i) => list[i]).map((l) => l.title)
+    }
+    const doc = board([false, true])
+    assert.deepEqual(collapsed(moveLane(doc, 1, 2)), ['B'])
+    assert.deepEqual(collapsed(moveLane(doc, 2, 0)), ['B'])
+    assert.deepEqual(collapsed(deleteLane(doc, doc.lanes[0])), ['B'])
+    assert.deepEqual(collapsed(deleteLane(doc, doc.lanes[1])), [])
+    // Left over from a lane deleted before
+    assert.deepEqual(collapsed(addLane(board([false, true, false, true]), 'D')), ['B'])
+    // No settings are touched when nothing is collapsed
+    assert.ok(moveLane(board([false, false]), 0, 1).includes('"list-collapse":[false,false]}'))
+})
+
+test('a dedication replaces unindented tags whole and quotes odd project names', () => {
+    const doc = parseBoard(['---', 'kanban-plugin: board', 'tags:', '- work', '- home', '---', '', '## To do'].join('\n'))
+    const text = setBoardDedication(doc, { tags: ['#essay'], project: '@home' })
+    assert.ok(!text.includes('- work') && !text.includes('- home'))
+    assert.ok(text.includes('project: "@home"'))
+    assert.deepEqual([parseBoard(text).tags, parseBoard(text).project], [['#essay'], '@home'])
+})
+
+test('a settings block that cannot be read is never written over', () => {
+    const doc = boardOf('- [ ] A', '', '%% kanban:settings', '```', '{"lane-width":300,}', '```', '%%')
+    assert.equal(setBoardSetting(doc, 'list-collapse', [true]), doc.lines.join('\n'))
 })

@@ -1,8 +1,10 @@
-import { TFile, type CachedMetadata } from 'obsidian'
+import type { TFile } from 'obsidian'
+import type { CachedMetadata } from 'obsidian'
 import type PomodoroTimerPlugin from '../main'
 import { get } from 'svelte/store'
 import { extractTaskComponents } from '../utils'
 import { isBoardCache } from '../board/BoardWatcher'
+import { LEADING_TIME } from '../plan/PlanModel'
 
 type TaskSnapshot = { checked: boolean; focused: boolean }
 
@@ -90,6 +92,8 @@ export default class TaskRewardWatcher {
     /** Strip everything that changes when a task is completed or tracked. */
     static normalize(body: string): string {
         return body
+            // The time of a time block, so moving the block does not make it another task
+            .replace(LEADING_TIME, '')
             .replace(/✅\s*\d{4}-\d{2}-\d{2}/g, '')
             .replace(/\[completion::[^\]]*\]/g, '')
             .replace(/\[🍅::[^\]]*\]/g, '')

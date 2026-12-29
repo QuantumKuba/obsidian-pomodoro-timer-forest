@@ -5,6 +5,7 @@
  * The charter scene arranges the real Village Charter card, landmarks and residents.
  *   ?scene=hero | loop | charter | dial&ratio=0.4
  */
+import { flushSync, mount } from 'svelte'
 import { readable } from 'svelte/store'
 import TimerViewComponent from '../../src/TimerViewComponent.svelte'
 import { activePlantStore } from '../../src/stores'
@@ -38,7 +39,7 @@ function mountDial(slot: HTMLElement, ratio: number, speciesId = 'sakura') {
     const holder = document.createElement('div')
     holder.style.cssText = 'position:absolute;left:-9999px;top:0;width:356px'
     document.body.appendChild(holder)
-    new TimerViewComponent({ target: holder, props: { timer: timer as any, tasks: NO_TASKS, tracker: NO_TRACKER, render: () => {} } })
+    mount(TimerViewComponent, { target: holder, props: { timer: timer as any, tasks: NO_TASKS, tracker: NO_TRACKER, render: () => {} } })
     slot.appendChild(holder.querySelector('.dial')!)
 }
 
@@ -147,7 +148,9 @@ export function mountMarketing(scene: string, q: URLSearchParams, g: Gamificatio
         app.innerHTML = `<div class="mk-eyebrow">Something to aim for</div><div class="mk-title">Grow a clearing into a city</div>
             <ol class="mk-ladder">${steps}</ol>
             <div class="mk-row"><div class="dark"><div id="charter"></div></div><div class="nbs"><h4>Neighbours</h4>${people}</div><div class="isle">${svg}</div></div>`
-        new CharterCard({ target: document.getElementById('charter')! })
+        mount(CharterCard, { target: document.getElementById('charter')! })
+        // Its styles only arrive with the effects, and it is measured next
+        flushSync()
         // The charter card sets the row's height; the page ends one margin below it
         const row = document.querySelector('.mk-row') as HTMLElement
         row.style.height = `${(document.querySelector('.dark') as HTMLElement).offsetHeight}px`

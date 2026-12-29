@@ -60,8 +60,8 @@ body {
     --pf-danger-text: color-mix(in srgb, var(--color-red) 60%, var(--text-normal));
 }
 
-/* The plugin's views (sidebar timer, village, board) */
-:is(.workspace-leaf-content[data-type='timer-view'], .workspace-leaf-content[data-type='pomodoro-homestead-view'], .workspace-leaf-content[data-type='pomodoro-forest-board'])
+/* The plugin's views (sidebar timer, village, board, day plan) */
+:is(.workspace-leaf-content[data-type='timer-view'], .workspace-leaf-content[data-type='pomodoro-homestead-view'], .workspace-leaf-content[data-type='pomodoro-forest-board'], .workspace-leaf-content[data-type='pomodoro-forest-plan'])
     button:focus-visible {
     /* Components reset box-shadow (Obsidian's focus ring), so draw the ring as an outline instead */
     outline: 2px solid var(--interactive-accent);
@@ -70,7 +70,7 @@ body {
 
 /* iOS zooms the page into any text field under 16px */
 body.is-mobile
-    :is(.workspace-leaf-content[data-type='timer-view'], .workspace-leaf-content[data-type='pomodoro-homestead-view'], .workspace-leaf-content[data-type='pomodoro-forest-board'])
+    :is(.workspace-leaf-content[data-type='timer-view'], .workspace-leaf-content[data-type='pomodoro-homestead-view'], .workspace-leaf-content[data-type='pomodoro-forest-board'], .workspace-leaf-content[data-type='pomodoro-forest-plan'])
     :is(input[type='text'], input[type='search'], input[type='date'], input[type='number'], input:not([type]), textarea, select) {
     font-size: max(16px, 1em);
 }
@@ -532,9 +532,14 @@ body.is-mobile
 
 /* pf-scene:end */
 
-/* ---- Forest boards: the view fills its tab edge to edge ---- */
+/* A village scrolled out of view stands still (VillageLife watches for it) */
+.pf-offscreen .pf-scene * {
+    animation-play-state: paused !important;
+}
 
-.workspace-leaf-content .view-content.pf-board-view {
+/* ---- Forest boards and the day plan: the view fills its tab edge to edge ---- */
+
+.workspace-leaf-content .view-content:is(.pf-board-view, .pf-plan-view) {
     padding: 0;
     overflow: hidden;
 }
@@ -544,7 +549,8 @@ body.is-mobile
 @media (prefers-reduced-motion: reduce) {
     .workspace-leaf-content[data-type='timer-view'] *,
     .workspace-leaf-content[data-type='pomodoro-homestead-view'] *,
-    .workspace-leaf-content[data-type='pomodoro-forest-board'] * {
+    .workspace-leaf-content[data-type='pomodoro-forest-board'] *,
+    .workspace-leaf-content[data-type='pomodoro-forest-plan'] * {
         animation-iteration-count: 1 !important;
     }
 }

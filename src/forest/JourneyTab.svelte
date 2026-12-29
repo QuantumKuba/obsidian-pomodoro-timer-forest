@@ -1,6 +1,6 @@
 <script lang="ts">
 import { Notice } from 'obsidian'
-import { gamificationStore, pluginInstance, questBoard, levelInfo } from '../stores'
+import { gamificationStore, pluginInstance, questBoard, levelInfo, clockMinute } from '../stores'
 import { ICONS } from '../assets/floraAssets'
 import { FLORA_SPECIES } from '../assets/floraCatalog'
 import { ACHIEVEMENTS, CHEST_REWARD, dateKey, xpForLevel } from '../services/Progression'
@@ -28,8 +28,7 @@ $: nextUp = ACHIEVEMENTS.filter((a) => a.progress && !g.achievements.includes(a.
     .slice(0, 3)
 $: health = stats.treesGrown + stats.treesWithered > 0 ? Math.round((stats.treesGrown / (stats.treesGrown + stats.treesWithered)) * 100) : 100
 
-function hoursUntilMidnight(): string {
-    const now = new Date()
+function hoursUntilMidnight(now: Date): string {
     const mid = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
     const mins = Math.round((mid.getTime() - now.getTime()) / 60000)
     return mins > 90 ? `${Math.floor(mins / 60)}h left` : `${mins}m left`
@@ -55,7 +54,7 @@ function downloadHtml() {
     <section class="quests">
         <div class="sec-head">
             <h4>Today's quests</h4>
-            <span class="muted">{hoursUntilMidnight()}</span>
+            <span class="muted">{hoursUntilMidnight($clockMinute)}</span>
         </div>
         {#if board}
             {#each board.quests as q (q.id)}

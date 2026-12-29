@@ -171,6 +171,9 @@ export default class BoardWatcher {
         const tracked = tracker?.task?.path === file.path ? tracker.task.blockLink.trim().replace(/^\^/, '') : ''
         const inSession = this.workSessionRunning()
 
+        // Cards with the same text share a key, so deleting the open one of two can look like finishing it
+        const doneCount = (snap: Snapshot, label: string) => [...snap.cards.values()].filter((c) => c.done && c.label === label).length
+
         const finished: CardState[] = []
         for (const card of next.cards.values()) {
             const was = before(card)
@@ -178,7 +181,8 @@ export default class BoardWatcher {
             const isTracked = !!tracked && card.blockId === tracked
             if (!was.done && card.done) {
                 // Moved or ticked off: a lane that only changed its role does not count
-                if (was.lane !== card.lane || (!was.checked && card.checked)) finished.push(card)
+                const moved = was.lane !== card.lane || (!was.checked && card.checked)
+                if (moved && doneCount(next, card.label) > doneCount(prev, card.label)) finished.push(card)
                 if (isTracked) this.plugin.timer?.markTaskDone()
             } else if (was.done && !card.done && isTracked) {
                 this.plugin.timer?.forgetTaskDone()

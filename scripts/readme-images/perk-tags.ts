@@ -23,6 +23,7 @@ export function perkTag(b: HomesteadBuilding, level = 1): string {
         vitality_keep_pct: `${flame} fades ${v}% slower`,
         xp_pct: `+${v}% XP`,
         quest_bonus_pct: `+${v}% quest rewards`,
+        plan_sunlight_pct: `${sun} +${v}% on plan`,
         crop_growth_pct: `crops +${v}% faster`,
     }
     return tags[b.perk.kind] || ''

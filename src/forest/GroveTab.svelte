@@ -13,6 +13,12 @@ const sceneId = `pfg${Math.random().toString(36).slice(2, 7)}`
 
 $: todayKey = dateKey($clockMinute)
 let selectedDateKey = dateKey()
+// Left open past midnight, a grove showing today moves on with the day
+let lastToday = selectedDateKey
+$: if (todayKey !== lastToday) {
+    if (selectedDateKey === lastToday) selectedDateKey = todayKey
+    lastToday = todayKey
+}
 let focusTreeId: string | null = null
 
 $: log = $gamificationStore.dailyLogs[selectedDateKey]

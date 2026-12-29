@@ -17,6 +17,14 @@ export function isDropValid(from: CardPlace, to: CardPlace | null): to is CardPl
     return !!to && !sameCardPlace(from, to)
 }
 
+/** Somewhere next to the board that takes cards as well (the day plan). */
+export interface DropOutside {
+    /** True while the pointer is over it, which it then shows by itself. */
+    over: (key: string, el: Element | null, y: number) => boolean
+    drop: (key: string) => void
+    leave: () => void
+}
+
 /**
  * Drags cards between lanes with pointer events, so it works the same with a mouse, a pen
  * and a finger (where a drag starts with a short press, so the board can still be scrolled).
@@ -45,6 +53,7 @@ export class CardDragger {
     private offset = { x: 0, y: 0 }
     private pointer = { x: 0, y: 0 }
     private current: CardPlace | null = null
+    private isOutside = false
     private state: DragState | null = null
     private statePointerId: number | null = null
     private frame: number | null = null
@@ -53,6 +62,7 @@ export class CardDragger {
     constructor(
         private board: () => HTMLElement | null,
         private onDrop: (from: CardPlace, to: CardPlace) => void,
+        private outside?: DropOutside,
     ) {}
 
     /** A drag is starting or under way: a long press's context menu must not open now. */
@@ -107,7 +117,10 @@ export class CardDragger {
         if (this.state && e.pointerId !== this.statePointerId) return
         const state = this.state
         const to = this.current
+        const out = this.isOutside
+        this.isOutside = false
         this.cleanup()
+        if (state && out) this.outside?.drop(state.key)
         if (!state || !to) return
         this.justDragged = true
         const win = this.doc.defaultView ?? window
@@ -164,7 +177,7 @@ export class CardDragger {
         // The long press that started a touch drag must not open a context menu as well
         this.doc.addEventListener('contextmenu', this.onContextMenu, { capture: true })
         this.moveGhost()
-        this.frame = window.requestAnimationFrame(this.autoScroll)
+        this.frame = (this.doc.defaultView ?? window).requestAnimationFrame(this.autoScroll)
     }
 
     private moveGhost() {
@@ -173,11 +186,17 @@ export class CardDragger {
     }
 
     /**
-     * Finds the lane under the pointer and where in it the card would go. On a narrow board,
-     * the pointer can also be over a lane's tab: the card then goes to the top of that lane.
+     * Finds the lane under the pointer and where in it the card would go. When the lanes do not
+     * all fit, the pointer can also be over a lane's tab: the card then goes to the top of that lane.
      */
     private locate() {
         const el = this.doc.elementFromPoint(this.pointer.x, this.pointer.y) as HTMLElement | null
+        this.isOutside = !!this.state && !!this.outside?.over(this.state.key, el, this.pointer.y)
+        if (this.isOutside) {
+            this.current = null
+            this.target.set(null)
+            return
+        }
         const tab = el?.closest<HTMLElement>('[data-lane-tab]')
         if (tab) {
             const laneIndex = Number(tab.dataset.laneTab)
@@ -192,7 +211,13 @@ export class CardDragger {
             this.target.set(this.current)
             return
         }
-        const lane = el?.closest<HTMLElement>('[data-lane]')
+        // The space under a short lane belongs to it
+        const lane =
+            el?.closest<HTMLElement>('[data-lane]') ??
+            Array.from(el?.closest('.pf-lanes')?.querySelectorAll<HTMLElement>('[data-lane]') ?? []).find((l) => {
+                const r = l.getBoundingClientRect()
+                return this.pointer.x >= r.left && this.pointer.x <= r.right
+            })
         if (!lane) {
             this.current = null
             this.target.set(null)
@@ -215,6 +240,7 @@ export class CardDragger {
     private autoScroll = () => {
         this.frame = null
         if (!this.state) return
+        const win = this.doc.defaultView ?? window
         const edge = 56
         const speed = (d: number) => Math.ceil(((edge - d) / edge) * 14)
         let moved = false
@@ -222,15 +248,21 @@ export class CardDragger {
         const row = el?.closest<HTMLElement>('.pf-lanes, .lane-tabs')
         if (row) {
             const r = row.getBoundingClientRect()
-            if (this.pointer.x < r.left + edge && row.scrollLeft > 0) {
+            // A tab that shows in full stays under the card that is about to drop on it, except right at the edge
+            const tab = el?.closest('[data-lane-tab]')?.getBoundingClientRect()
+            const aimed = !!tab && tab.left >= r.left && tab.right <= r.right && Math.min(this.pointer.x - r.left, r.right - this.pointer.x) > 12
+            // The lanes stop at the last one, not at the button after it, which takes no cards
+            const lanes = row.querySelectorAll('[data-lane]')
+            const ahead = lanes.length ? lanes[lanes.length - 1].getBoundingClientRect().right - r.right : row.scrollWidth - row.clientWidth - row.scrollLeft
+            if (!aimed && this.pointer.x < r.left + edge && row.scrollLeft > 0) {
                 row.scrollLeft -= speed(this.pointer.x - r.left)
                 moved = true
-            } else if (this.pointer.x > r.right - edge && row.scrollLeft < row.scrollWidth - row.clientWidth) {
-                row.scrollLeft += speed(r.right - this.pointer.x)
+            } else if (!aimed && this.pointer.x > r.right - edge && ahead >= 1) {
+                row.scrollLeft += Math.min(speed(r.right - this.pointer.x), ahead)
                 moved = true
             }
         }
-        const body = el?.closest<HTMLElement>('.pf-lane-body')
+        const body = el?.closest<HTMLElement>('.pf-lane-body, .pf-plan-scroll')
         if (body) {
             const r = body.getBoundingClientRect()
             if (this.pointer.y < r.top + edge && body.scrollTop > 0) {
@@ -242,7 +274,7 @@ export class CardDragger {
             }
         }
         if (moved) this.locate()
-        this.frame = window.requestAnimationFrame(this.autoScroll)
+        this.frame = win.requestAnimationFrame(this.autoScroll)
     }
 
     private cleanup() {
@@ -255,8 +287,10 @@ export class CardDragger {
         win.removeEventListener('touchmove', this.onTouchMove)
         // Removed a moment later: Android fires the long press's contextmenu after pointerup
         window.setTimeout(() => this.doc.removeEventListener('contextmenu', this.onContextMenu, { capture: true }), 120)
-        if (this.frame !== null) window.cancelAnimationFrame(this.frame)
+        if (this.frame !== null) win.cancelAnimationFrame(this.frame)
         this.frame = null
+        if (this.isOutside) this.outside?.leave()
+        this.isOutside = false
         this.ghost?.remove()
         this.ghost = null
         this.pending = null

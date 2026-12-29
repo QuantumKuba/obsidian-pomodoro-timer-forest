@@ -1,12 +1,12 @@
-import PomodoroTimerPlugin from 'main'
+import type PomodoroTimerPlugin from 'main'
 // @ts-ignore: replaced at build time by the inline-worker esbuild plugin
 import createClockWorker from 'clock.worker'
 import { writable, derived, get } from 'svelte/store'
 import type { Readable } from 'svelte/store'
-import { Notice, TFile, moment } from 'obsidian'
+import { Notice, Platform, TFile, moment } from 'obsidian'
 import Logger, { type LogContext } from 'Logger'
 import DEFAULT_NOTIFICATION from 'Notification'
-import type { Unsubscriber } from 'svelte/motion'
+import type { Unsubscriber } from 'svelte/store'
 import type { TaskItem } from 'Tasks'
 import { focusTags, nextStep, taskLabel } from 'tasks/hierarchy'
 import {
@@ -22,6 +22,9 @@ export type TimerRemained = {
     millis: number
     human: string
 }
+
+/** On a computer the clock only misses this much time when the computer slept. */
+const SLEEP_MILLIS = 5 * 60_000
 
 const DEFAULT_TASK: TaskItem = {
     actual: 0,
@@ -97,6 +100,12 @@ export default class Timer implements Readable<TimerStore> {
 
     private clock: Worker
 
+    /** `performance.now()` up to which the running session has been counted. */
+    private countedTo = 0
+
+    /** The break length last read from the settings. */
+    private breakSetting: number
+
     private update
 
     private unsubscribers: Unsubscriber[] = []
@@ -106,7 +115,7 @@ export default class Timer implements Readable<TimerStore> {
     constructor(plugin: PomodoroTimerPlugin) {
         this.plugin = plugin
         this.logger = new Logger(plugin)
-        let count = this.toMillis(plugin.getSettings().workLen)
+        const count = this.toMillis(plugin.getSettings().workLen)
         this.state = {
             autostart: plugin.getSettings().autostart,
             workLen: plugin.getSettings().workLen,
@@ -128,7 +137,9 @@ export default class Timer implements Readable<TimerStore> {
             extendOffered: false,
         }
 
-        let store = writable(this.state)
+        this.breakSetting = this.state.breakLen
+
+        const store = writable(this.state)
 
         this.update = store.update
 
@@ -148,17 +159,33 @@ export default class Timer implements Readable<TimerStore> {
             }),
         )
         this.clock = (createClockWorker as () => Worker)()
-        this.clock.onmessage = ({ data }: MessageEvent<number>) => {
-            this.tick(data)
-        }
+        this.clock.onmessage = () => this.tick(this.uncounted())
+    }
+
+    private runClock(start: boolean) {
+        // The state is still the one before this change: a clock already running keeps its count
+        if (start && !this.state.running) this.countedTo = performance.now()
+        this.clock.postMessage({ start, lowFps: this.plugin.getSettings().lowFps })
+    }
+
+    /**
+     * Millis since the session was last counted. A session holds while the computer sleeps, which
+     * some systems include in the clock. Phones also stop the plugin whenever Obsidian is in the
+     * background; there the session carries on.
+     */
+    private uncounted(): number {
+        const now = performance.now()
+        const millis = now - this.countedTo
+        this.countedTo = now
+        return millis > SLEEP_MILLIS && !Platform.isMobile ? 0 : millis
     }
 
     private remain(count: number, elapsed: number): TimerRemained {
-        let remained = count - elapsed
-        let min = Math.floor(remained / 60000)
-        let sec = Math.floor((remained % 60000) / 1000)
-        let minStr = min < 10 ? `0${min}` : min.toString()
-        let secStr = sec < 10 ? `0${sec}` : sec.toString()
+        const remained = count - elapsed
+        const min = Math.floor(remained / 60000)
+        const sec = Math.floor((remained % 60000) / 1000)
+        const minStr = min < 10 ? `0${min}` : min.toString()
+        const secStr = sec < 10 ? `0${sec}` : sec.toString()
         return {
             millis: remained,
             human: `${minStr} : ${secStr}`,
@@ -249,20 +276,14 @@ export default class Timer implements Readable<TimerStore> {
             this.update((state) => {
                 state.running = false
                 state.extendOffered = true
-                this.clock.postMessage({
-                    start: false,
-                    lowFps: this.plugin.getSettings().lowFps,
-                })
+                this.runClock(false)
                 return state
             })
-            const fragment = new DocumentFragment()
-            fragment.createSpan({
-                text: `🍅 ${s.duration}m focus complete! Take a break, or keep going in Hyperfocus mode.`,
-            })
-            new Notice(fragment, 12000)
-            if (this.plugin.getSettings().notificationSound) {
-                this.playAudio()
-            }
+            this.alert(
+                `🍅 ${s.duration}m focus complete! Take a break, or keep going in Hyperfocus mode.`,
+                () => void this.plugin.activateView(),
+                12000,
+            )
             return
         }
 
@@ -284,7 +305,7 @@ export default class Timer implements Readable<TimerStore> {
         const text = `💧 ${minutes}m of focus. Time for water, a stretch, or a breath?`
         const style = this.plugin.getSettings().hyperfocusCheckInStyle || 'quiet'
 
-        if (style === 'chime' || this.plugin.getSettings().forestSounds) {
+        if (style === 'chime') {
             this.plugin.forestEngine?.soundManager?.playCheckIn()
         }
 
@@ -310,8 +331,8 @@ export default class Timer implements Readable<TimerStore> {
     }
 
     private createLogContext(s: TimerState): LogContext {
-        let state = { ...s }
-        let task = this.plugin.tracker?.task
+        const state = { ...s }
+        const task = this.plugin.tracker?.task
             ? { ...this.plugin.tracker.task }
             : { ...DEFAULT_TASK }
 
@@ -341,7 +362,7 @@ export default class Timer implements Readable<TimerStore> {
 
     public start() {
         this.update((s) => {
-            let now = new Date().getTime()
+            const now = new Date().getTime()
             if (!s.inSession) {
                 // new session
                 s.elapsed = 0
@@ -383,10 +404,7 @@ export default class Timer implements Readable<TimerStore> {
             }
             s.inSession = true
             s.running = true
-            this.clock.postMessage({
-                start: true,
-                lowFps: this.plugin.getSettings().lowFps,
-            })
+            this.runClock(true)
             return s
         })
     }
@@ -405,10 +423,7 @@ export default class Timer implements Readable<TimerStore> {
         state.count = state.duration * 60 * 1000
         state.inSession = false
         state.running = false
-        this.clock.postMessage({
-            start: false,
-            lowFps: this.plugin.getSettings().lowFps,
-        })
+        this.runClock(false)
         state.startTime = null
         state.elapsed = 0
         state.taskDoneAt = null
@@ -426,26 +441,36 @@ export default class Timer implements Readable<TimerStore> {
         }
     }
 
-    private notify(state: TimerState, logFile: TFile | void) {
+    private notify(state: LogContext, logFile: TFile | void) {
         const emoji = state.mode == 'WORK' ? '🍅' : '🥤'
         const text = `${emoji} You have been ${
             state.mode === 'WORK' ? 'working' : 'breaking'
         } for ${state.duration} minutes.`
 
-        const inApp = () => {
-            const fragment = new DocumentFragment()
-            const span = fragment.createSpan()
-            span.setText(`${text}`)
-            fragment.addEventListener('click', () => this.openLog(logFile))
-            new Notice(fragment)
-        }
+        const open = () => this.openLog(logFile)
+        // A session held at time-up has already rung
+        if (state.extendOffered) this.notice(text, open)
+        else this.alert(text, open)
+    }
+
+    private notice(text: string, onClick: () => void, duration?: number) {
+        const fragment = new DocumentFragment()
+        fragment.createSpan({ text })
+        fragment.addEventListener('click', onClick)
+        new Notice(fragment, duration)
+    }
+
+    /** Tells the user a session is over (or a planned one begins): a system notification or a notice, and the sound. */
+    public alert(text: string, onClick: () => void, duration?: number) {
+        const inApp = () => this.notice(text, onClick, duration)
 
         if (this.plugin.getSettings().useSystemNotification && typeof window.Notification !== 'undefined') {
             // Standard Web Notification API (no Electron), falling back to an in-app notice
             const show = () => {
                 const n = new window.Notification('Pomodoro Timer', { body: text, silent: true })
                 n.onclick = () => {
-                    this.openLog(logFile)
+                    window.focus()
+                    onClick()
                     n.close()
                 }
             }
@@ -470,17 +495,21 @@ export default class Timer implements Readable<TimerStore> {
 
     public pause() {
         this.update((state) => {
+            // The part of a tick since the last one; a session it completes ends when resumed
+            if (state.running) state.elapsed = Math.min(state.count, state.elapsed + this.uncounted())
             state.running = false
-            this.clock.postMessage({
-                start: false,
-                lowFps: this.plugin.getSettings().lowFps,
-            })
+            this.runClock(false)
             return state
         })
     }
 
     public reset() {
         const s = this.state
+        // Finished and waiting at time-up: it is a full pomodoro, not one given up
+        if (s.extendOffered) {
+            this.finishHeldSession()
+            return
+        }
         // Stopping hyperfocus is landing it: the same rewards, pomodoro count and break as Land
         if (s.inSession && s.hyperfocus && Math.floor(s.elapsed / 60000) >= HYPERFOCUS_MIN_MINUTES) {
             void this.land()
@@ -510,10 +539,7 @@ export default class Timer implements Readable<TimerStore> {
             if (!this.plugin.tracker!.taskPinned) {
                 this.plugin.tracker!.clear()
             }
-            this.clock.postMessage({
-                start: false,
-                lowFps: this.plugin.getSettings().lowFps,
-            })
+            this.runClock(false)
             state.startTime = null
             state.elapsed = 0
             state.taskDoneAt = null
@@ -547,6 +573,12 @@ export default class Timer implements Readable<TimerStore> {
      * Starts an open-ended hyperfocus session that counts up and never withers.
      */
     public startHyperfocus(opts?: { until?: number }) {
+        // A focus session under way carries on: starting over would throw its minutes away
+        if (this.state.inSession && this.state.mode === 'WORK') {
+            if (this.state.hyperfocus) this.start()
+            else this.extendIntoHyperfocus()
+            return
+        }
         this.update((s) => {
             const capMin = this.plugin.getSettings().hyperfocusCapMin || 180
             s.mode = 'WORK'
@@ -574,10 +606,7 @@ export default class Timer implements Readable<TimerStore> {
                 true,
             )
 
-            this.clock.postMessage({
-                start: true,
-                lowFps: this.plugin.getSettings().lowFps,
-            })
+            this.runClock(true)
             return s
         })
     }
@@ -599,10 +628,7 @@ export default class Timer implements Readable<TimerStore> {
             s.inSession = true
             s.running = true
             this.plugin.forestEngine?.extendToHyperfocus(s.elapsed)
-            this.clock.postMessage({
-                start: true,
-                lowFps: this.plugin.getSettings().lowFps,
-            })
+            this.runClock(true)
             return s
         })
     }
@@ -613,7 +639,6 @@ export default class Timer implements Readable<TimerStore> {
     public finishHeldSession() {
         let autostart = false
         this.update((state) => {
-            state.extendOffered = false
             const ctx = this.createLogContext(state)
             this.processLog(ctx).catch((err) =>
                 console.error('[Pomodoro Timer Forest] Failed to log the finished session', err),
@@ -639,14 +664,11 @@ export default class Timer implements Readable<TimerStore> {
         const ctx = this.createLogContext(s)
         if (breadcrumb) ctx.breadcrumb = breadcrumb
 
-        if (breadcrumb && this.plugin.tracker?.task) {
-            await this.plugin.tracker.appendBreadcrumb(this.plugin.tracker.task, breadcrumb)
-        }
+        const tracker = this.plugin.tracker
+        const task = tracker?.task
 
-        if (this.plugin.tracker?.task) {
-            await this.plugin.tracker.updateActual(poms)
-        }
-
+        // Rewarded and ended before the first await: the clock keeps ticking while notes are
+        // written, and must not land the same session again
         this.plugin.forestEngine?.landHyperfocus(
             focusedMin,
             {
@@ -660,20 +682,24 @@ export default class Timer implements Readable<TimerStore> {
             },
         )
 
-        const logFile = await this.logger.log(ctx)
-        this.notify(ctx, logFile)
-
         const recBreak = this.plugin.getSettings().hyperfocusRecoveryBreak
             ? recoveryBreakMinutes(focusedMin, s.breakLen)
             : s.breakLen
 
         this.update((state) => {
-            state.hyperfocus = false
-            state.extendOffered = false
-            state.checkInPending = null
             state.breakLen = recBreak
             return this.endSession(state)
         })
+
+        try {
+            // Too short to grow a tree is too short to count as a pomodoro
+            if (task && focusedMin >= HYPERFOCUS_MIN_MINUTES) await tracker?.updateActual(poms)
+            if (task && breadcrumb) await tracker?.appendBreadcrumb(task, breadcrumb)
+            const logFile = await this.logger.log(ctx)
+            this.notify({ ...ctx, duration: focusedMin }, logFile)
+        } catch (err) {
+            console.error('[Pomodoro Timer Forest] Failed to log the hyperfocus session', err)
+        }
     }
 
     public ackCheckIn() {
@@ -724,7 +750,7 @@ export default class Timer implements Readable<TimerStore> {
 
     private noticeTaskDone() {
         const s = this.state as TimerStore
-        const ready = s.elapsed >= this.earlyHarvestAt(s)
+        const ready = !s.hyperfocus && s.elapsed >= this.earlyHarvestAt(s)
         const fragment = new DocumentFragment()
         const step = this.nextStepAfterDone()
         const next = step.next
@@ -749,6 +775,15 @@ export default class Timer implements Readable<TimerStore> {
     public harvestEarly() {
         const s = this.state
         if (!s.inSession || s.mode !== 'WORK' || s.taskDoneAt === null) return
+        // Neither is early: a held session is complete, and hyperfocus has no set length
+        if (s.extendOffered) {
+            this.finishHeldSession()
+            return
+        }
+        if (s.hyperfocus) {
+            void this.land()
+            return
+        }
         const ctx = this.createLogContext(s)
         const harvest = s.elapsed >= this.earlyHarvestAt(s)
         const halfway = s.elapsed * 2 >= s.count
@@ -816,6 +851,11 @@ export default class Timer implements Readable<TimerStore> {
     }
 
     public toggleMode(callback?: (state: TimerState) => void) {
+        if (this.state.extendOffered) {
+            this.finishHeldSession()
+            callback?.(this.state)
+            return
+        }
         this.update((s) => {
             const settings = this.plugin.getSettings()
             if (!s.inSession) {
@@ -838,6 +878,8 @@ export default class Timer implements Readable<TimerStore> {
                 } else {
                     s.mode = 'WORK'
                     s.hyperfocus = false
+                    // A skipped recovery break does not carry over to the next one
+                    s.breakLen = settings.breakLen
                     s.duration = s.workLen
                     s.count = this.toMillis(s.duration)
                 }
@@ -851,7 +893,7 @@ export default class Timer implements Readable<TimerStore> {
             }
 
             this.abandonGrowingTree(s)
-            let updated = this.endSession(s)
+            const updated = this.endSession(s)
             if (callback) {
                 callback(updated)
             }
@@ -864,12 +906,13 @@ export default class Timer implements Readable<TimerStore> {
             this.extendIntoHyperfocus()
             return
         }
-        this.state.running ? this.pause() : this.start()
+        if (this.state.running) this.pause()
+        else this.start()
     }
 
     public playAudio() {
         let audio = Timer.DEFAULT_NOTIFICATION_AUDIO
-        let customSound = this.plugin.getSettings().customSound
+        const customSound = this.plugin.getSettings().customSound
         if (customSound) {
             const soundFile =
                 this.plugin.app.vault.getAbstractFileByPath(customSound)
@@ -887,7 +930,8 @@ export default class Timer implements Readable<TimerStore> {
         this.update((state) => {
             const { workLen, breakLen, autostart, hyperfocusCapMin } = this.plugin.getSettings()
             state.workLen = workLen
-            state.breakLen = breakLen
+            // Any setting can have changed: a recovery break waiting to start keeps its length
+            if (breakLen !== this.breakSetting) state.breakLen = this.breakSetting = breakLen
             state.autostart = autostart
             if (!state.running && !state.inSession) {
                 if (state.hyperfocus) {
@@ -897,6 +941,7 @@ export default class Timer implements Readable<TimerStore> {
                 }
                 state.count = state.duration * 60 * 1000
             }
+            if (state.running) this.runClock(true)
 
             return state
         })
@@ -905,7 +950,7 @@ export default class Timer implements Readable<TimerStore> {
     public destroy() {
         this.pause()
         this.clock?.terminate()
-        for (let unsub of this.unsubscribers) {
+        for (const unsub of this.unsubscribers) {
             unsub()
         }
     }
